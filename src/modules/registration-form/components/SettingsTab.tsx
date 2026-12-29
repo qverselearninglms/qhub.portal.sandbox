@@ -11,12 +11,14 @@ import {
   CLOSES_LABEL,
   FEES_NOTE,
   FEES_ON_SUBMIT,
+  FEES_PRICED_ON_REVIEW,
   INDIGENE_LABEL,
   LATE_LABEL,
   MATRIC_FORMAT_LABEL,
   MESSAGE_LABEL,
   OPENS_LABEL,
   SESSION_LABEL,
+  SESSION_UNCHOSEN,
   WHEN_ITS_OPEN,
   WINDOW_NOTE,
   dateError,
@@ -24,6 +26,7 @@ import {
   lateNote,
   matricNote,
   matricPatternToSend,
+  sessionOptions,
   settingsToggles,
 } from "@/modules/registration-form/components/settings-tab"
 import { useUpdateSettings } from "@/modules/registration-form/hooks/use-registration-form"
@@ -89,7 +92,6 @@ export function SettingsTab({
   const save = useUpdateSettings()
   const settings = draft?.settings
 
-  const [session, setSession] = useState(settings?.session ?? "")
   const [pattern, setPattern] = useState(settings?.matricPattern ?? "")
   const [message, setMessage] = useState(settings?.afterSubmitMessage ?? "")
 
@@ -123,16 +125,38 @@ export function SettingsTab({
         >
           <div>
             <div style={LABEL}>{SESSION_LABEL}</div>
-            <input
-              value={session}
-              onChange={(event) => setSession(event.target.value)}
-              onBlur={() =>
-                session !== (settings?.session ?? "") && commit({ session })
+            <select
+              value={settings?.sessionId ?? ""}
+              onChange={(event) =>
+                /*
+                 * ON CHANGE, NOT ON BLUR. This tab's settled split is that a
+                 * value chosen from a closed control is complete the moment it
+                 * is chosen — the blur commit above it existed only because a
+                 * PATCH per keystroke would write every half-typed session
+                 * string, and there are no keystrokes any more.
+                 */
+                commit({ sessionId: Number(event.target.value) })
               }
               disabled={!mayWrite}
               aria-label={SESSION_LABEL}
               style={BOX}
-            />
+            >
+              {/*
+                THE EMPTY OPTION IS DRAWN ONLY WHILE NOTHING IS CHOSEN, so a
+                form that has a session cannot be set back to none by a stray
+                click — the publish gate's own sentence is the way out of that
+                state, not a blank row in the list.
+              */}
+              {settings?.sessionId == null && (
+                <option value="">{SESSION_UNCHOSEN}</option>
+              )}
+
+              {sessionOptions(settings).map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.name}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div>
@@ -310,12 +334,45 @@ export function SettingsTab({
         <div style={NOTE}>{FEES_NOTE}</div>
 
         {/*
-          THE QUOTE IS NOT HERE. The contract line and the priced rows need an
-          endpoint that quotes the contract with no submission to quote
-          against, and who the sample student is has no production source and
-          no ruling. Both escalated. The indigene control below is the card's
-          own, and it is what the quote would be priced against.
+          B222 §9: THE NAMES, AND DELIBERATELY NO AMOUNTS.
+
+          The registrar has no applicant to price for. This card used to be
+          held open for a contract line and priced rows against a sample
+          student who had no production source; B222 removed both from the
+          builder canvas (`:303-305`) and sent the pricing to the applicant's
+          own Review, where the answers that price it exist.
+
+          NOTHING IS DRAWN WHEN NOTHING IS NAMED — not a heading over an empty
+          list, and not the sentence promising prices on Review. A school that
+          raises no fee on submit is a real state, and the sentence would
+          describe a step that prices nothing.
+
+          THE KEY IS OPTIONAL, because a version published before it existed
+          has no entry and `?? []` is the only reading of that which is not a
+          crash.
         */}
+        {(settings?.feesOnSubmit ?? []).length > 0 && (
+          <>
+            <div style={{ ...NOTE, marginTop: 10 }}>
+              {FEES_PRICED_ON_REVIEW}
+            </div>
+            {(settings?.feesOnSubmit ?? []).map((name) => (
+              <div
+                key={name}
+                style={{
+                  display: "flex",
+                  gap: 10,
+                  padding: "8px 0",
+                  borderBottom: "1px solid var(--line)",
+                  fontSize: 12.5,
+                }}
+              >
+                <span style={{ flex: 1 }}>{name}</span>
+              </div>
+            ))}
+          </>
+        )}
+
         <div style={{ ...LABEL, marginTop: 14 }}>{INDIGENE_LABEL}</div>
         <select
           value={settings?.indigeneState ?? ""}

@@ -88,7 +88,20 @@ export function PayPanel({
   }
 
   const go = async () => {
-    if (chosen === undefined || target === null || sending) {
+    /*
+     * ⚠ NO CAPABILITY, NOTHING TO PAY. `payToken` is null on a receipt that
+     * raised no invoices — an application's — and this panel is not mounted on
+     * one (`StudentApplication` passes `pay={null}`). The guard is here so the
+     * type proves that rather than a comment promising it: sending null as a
+     * token would be refused by the pay route anyway, and the refusal would
+     * read to the payer as the payment failing.
+     */
+    if (
+      chosen === undefined ||
+      target === null ||
+      sending ||
+      receipt.payToken === null
+    ) {
       return
     }
 

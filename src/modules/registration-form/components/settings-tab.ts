@@ -14,19 +14,23 @@ import type { RegistrationSettings } from "../types"
  *   "Admission check"  — the matric format and the two toggles
  *   "After submitting" — the message shown above the payments
  *
- * The fourth, "Fees on submit", ships as its heading, its fixed note and the
- * indigene-state control that sits inside it. Its QUOTE does not ship:
+ * The fourth, "Fees on submit", ships as its heading, its fixed note, the
+ * NAMES of the fees it raises, and the indigene-state control.
  *
- *   - the `contractLine` ("From KASU's fee contract v3 · for a Kaduna
- *     indigene, Science, 100 Level:") and the priced fee rows need an
- *     endpoint that quotes the contract before any submission exists, and no
- *     route on the tenant host does that;
- *   - and WHO the sample student is has no production source. The canvas
- *     hardcodes Science / 100 Level / Degree, and the same question on the
- *     fee-contract surface is already recorded as deferred and unruled.
+ * ITS QUOTE IS GONE ON PURPOSE, AND THAT IS NOW A RULING RATHER THAN AN
+ * ESCALATION. This file used to say the `contractLine` and the priced rows
+ * were held because no route quotes a contract with no submission to quote
+ * against, and because WHO the sample student is had no production source —
+ * the canvas hardcoded Science / 100 Level / Degree.
  *
- * Both are escalated rather than guessed. The heading and the note are drawn
- * copy that needs no data, so they are drawn.
+ * B222 §9 settles it: the priced quote lives ONLY on the applicant's own
+ * Review, hidden until the answers it prices by exist, and the registrar's
+ * card keeps its explainer, the fee names and the indigene setting. The
+ * builder canvas was redrawn to match — `se.contractLine` and the amount
+ * column are both out of `Registration Form Builder.dc.html:303-305`.
+ *
+ * So there is no longer a sample student to decide, because there is no
+ * longer a price on this card to need one.
  *
  * TWO MORE THINGS THE CANVAS DRAWS THAT ARE NOT LIFTED, each for a reason
  * written down in DEFERRED_BACKLOG.md rather than decided here: the
@@ -53,6 +57,16 @@ export const MESSAGE_LABEL = "Message shown above the payments"
 /** What the link shows outside the window. */
 export const WINDOW_NOTE =
   "Before it opens and after it closes, the link shows the dates and the help email instead of the form."
+
+/**
+ * B222 §9's line above the fee names.
+ *
+ * IT SAYS WHERE THE PRICE IS, which is the whole point of taking the price
+ * off this card: a registrar who sees names and no amounts needs to know that
+ * is deliberate and where the amounts do appear.
+ */
+export const FEES_PRICED_ON_REVIEW =
+  "Raised on submit, each priced for the student on their Review step:"
 
 /** Where the fees are actually set — the card's fixed note. */
 export const FEES_NOTE =
@@ -208,3 +222,55 @@ export const NOT_CLEARABLE = [
   "matricPattern",
   "afterSubmitMessage",
 ] as const
+
+/**
+ * B224 ask 4.2's own sentence, for a form with no session chosen yet.
+ *
+ * ⚠ IT IS A PROMPT, NOT A BLANK. The publish card refuses a form in this state
+ * with "Choose the session this form is for." — so the control must say what
+ * the gate will say, or a registrar reads the refusal and cannot see what it
+ * is about.
+ */
+export const SESSION_UNCHOSEN = "Choose a session"
+
+/**
+ * The options the Session select draws — B224 ask 4.2.
+ *
+ * ===================================================================
+ * ⚠ THE CHOSEN SESSION IS ALWAYS AMONG THEM
+ * ===================================================================
+ * Three states make a `<select>` lose its value silently, and each one shows
+ * the registrar a form with no session over a form that has one:
+ *
+ *  - THE LIST IS NOT THERE. A version published before b224 carries no
+ *    `sessions` key at all, and absent must render as "the one it has", not as
+ *    "none".
+ *  - THE LIST IS SHORT. A school with a long history could outrun whatever cap
+ *    the read applies — dropping its oldest, including the one an old form
+ *    names.
+ *  - THE ROW IS GONE. `registration_forms.session_id` is `nullOnDelete`, so a
+ *    deleted session nulls the column rather than deleting the form; while
+ *    that read is still cached, the id is a session the list does not have.
+ *
+ * So the form's own session is prepended when the list does not already carry
+ * it, under the name the settings carry — which is the readable copy the
+ * server writes beside the id for exactly this.
+ */
+export function sessionOptions(
+  settings:
+    | {
+        session?: string
+        sessionId?: number | null
+        sessions?: Array<{ id: number; name: string }>
+      }
+    | undefined
+): Array<{ id: number; name: string }> {
+  const list = settings?.sessions ?? []
+  const chosen = settings?.sessionId
+
+  if (chosen == null || list.some((session) => session.id === chosen)) {
+    return list
+  }
+
+  return [{ id: chosen, name: settings?.session || String(chosen) }, ...list]
+}

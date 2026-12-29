@@ -45,6 +45,9 @@ const row = (
   takesRequired: true,
   takesCondition: true,
   canBeConditionSource: false,
+  repeats: false,
+  holdsSubFields: false,
+  takesExams: false,
   ...over,
 })
 

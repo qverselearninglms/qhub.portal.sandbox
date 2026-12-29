@@ -267,8 +267,8 @@ export function StudentSignIn({
               lineHeight: 1.5,
             }}
           >
-            Your matric number and portal password. Staff sign in on the
-            institution portal.
+            Your matric number and portal password. Staff sign in on the school
+            portal.
           </div>
 
           <div style={{ fontSize: 12, color: "#7A8490", marginBottom: 6 }}>

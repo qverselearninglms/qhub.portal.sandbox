@@ -694,6 +694,14 @@ const superAdminNav: NavGroup[] = [
         matchExactOnly: true,
         icon: Building2,
       },
+      {
+        // B219 §23 — the alumni office console. The add-on's own feature flag
+        // gates the API; this entry is what makes the screens reachable at all.
+        title: "Alumni office",
+        href: "/admin/alumni",
+        matchExactOnly: true,
+        icon: GraduationCap,
+      },
     ],
   },
   {
@@ -1019,6 +1027,46 @@ export const ADMISSION_AREA_ROLES: UserRole[] = [
   UserRole.APPLICANT,
   UserRole.STUDENT,
 ]
+
+/**
+ * WHERE A PUBLIC "APPLY NOW" CONTROL SENDS A READER — B209 §5 stage 5.
+ *
+ * The hub, never either application form. Three controls take this: NavBar's
+ * desktop and mobile CTAs and InfoBar's "Apply now".
+ *
+ * ===================================================================
+ * ⚠ THEY USED TO NAME THE FORM, AND THAT SKIPPED THE FEE GATE
+ * ===================================================================
+ * All three held `/admission-application-form` literally. `applicantNav`
+ * above already refused that target for the applicant's own Dashboard item,
+ * in as many words — "pointing an applicant's Dashboard at the form would
+ * skip the application fee that gates it" — and the public controls were
+ * doing exactly that from the other side of sign-in. The hub is the surface
+ * that draws the fee step and only then reveals the form.
+ *
+ * ===================================================================
+ * ⚠ AND IT IS WHAT LETS THE PUBLIC CONTROLS FOLLOW A SWITCH THEY
+ *   CANNOT READ
+ * ===================================================================
+ * Stage 5 moves each school to the built application behind
+ * `built_application_form`. These three controls draw for a SIGNED-OUT
+ * reader, and the flag is read from `GET /tenant/features`, which is behind
+ * `auth:api` — so they cannot read the switch at all, and wiring them to it
+ * would be a gate whose predicate can never be true.
+ *
+ * They do not need to. Both forms sit inside the `(admission)` group, whose
+ * layout wraps every page in `RoleGuard`, so a signed-out reader meets
+ * sign-in whichever one the link named. The hub is where sign-in already
+ * lands (`safeCallback.ts`'s DEFAULT_CALLBACK_PATH), and the hub's own
+ * "Open Application Form" button DOES read the switch
+ * (`ApplicationFormSection` via `applicationFormPath`), as a signed-in
+ * applicant whose read is enabled. So the decision is taken once, on the
+ * surface that can take it.
+ *
+ * The consequence that matters to stage 5: no public link names either form,
+ * so deleting the legacy one strands nothing.
+ */
+export const ADMISSION_HUB_PATH = "/process-admission"
 
 export const roleDashboardPath: Record<UserRole, string> = {
   /* `/admission/application-form` was never a route — see applicantNav. */

@@ -32,7 +32,7 @@ export function MetricChart({
   if (points.length === 0) {
     return (
       <div className="grid h-48 place-items-center rounded-lg border border-dashed border-border text-xs text-muted-foreground">
-        No captures yet — the collector runs every fifteen minutes.
+        No captures yet.
       </div>
     )
   }

@@ -50,7 +50,7 @@ const STEP_DELAY_MS = 420
 /** The card's footer, IP37:85, extracted by script. */
 const FOOTER = {
   before:
-    "Accounts are created by your institution admin — there is no self-signup. ",
+    "Accounts are created by your school admin — there is no self-signup. ",
   link: "Forgot your password?",
   after: " A reset link goes to your work email.",
 } as const
@@ -306,8 +306,8 @@ export function PortalSignIn({
               lineHeight: 1.5,
             }}
           >
-            The institution portal for registry staff and lecturers. Students
-            use the student app.
+            The school portal for registry staff and lecturers. Students use the
+            student app.
           </div>
 
           <Label>Work email</Label>

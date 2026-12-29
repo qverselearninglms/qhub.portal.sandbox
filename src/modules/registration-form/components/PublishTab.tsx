@@ -11,7 +11,10 @@ import {
   goLiveStrip,
 } from "@/modules/registration-form/components/go-live-strip"
 import { restoreRefusalSaid } from "@/modules/registration-form/components/locked-fields"
-import { REFUSAL_FALLBACK } from "@/modules/registration-form/components/refusal-copy"
+import {
+  REFUSAL_FALLBACK,
+  refusalSentence,
+} from "@/modules/registration-form/components/refusal-copy"
 import {
   BEFORE_PUBLISHING,
   BUTTON_CODE_HEADING,
@@ -535,7 +538,16 @@ export function PublishTab({
             publish.mutate(undefined, {
               onSuccess: (row) =>
                 toast.success(publishedToast(row.version, publicUrl)),
-              onError: () => toast.error(REFUSAL_FALLBACK),
+              /*
+                B219 §28 — THE REFUSAL IS READ, not swallowed. This passed
+                the error straight to the generic line and never looked at
+                the code, so every publish refusal — including the one the
+                server attaches a checklist to — read "That change didn't
+                save. Try again." against a form the reader had just been
+                told what was wrong with.
+              */
+              onError: (error: unknown) =>
+                toast.error(refusalSentence(error, draft)),
             })
           }
           style={{

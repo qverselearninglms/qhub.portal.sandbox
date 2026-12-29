@@ -3250,6 +3250,11 @@ describe("the settings tab", () => {
 
   const SETTINGS = {
     session: "2026/2027",
+    sessionId: 7,
+    sessions: [
+      { id: 7, name: "2026/2027" },
+      { id: 8, name: "2027/2028" },
+    ],
     opensOn: "2026-10-01",
     closesOn: "2026-11-15",
     lateUntil: null,
@@ -3333,7 +3338,8 @@ describe("the settings tab", () => {
     withSettings()
     await openSettings()
 
-    expect((byLabel("Session") as HTMLInputElement).value).toBe("2026/2027")
+    /* THE ID, not the name — B224 ask 4. The name is the readable copy. */
+    expect((byLabel("Session") as HTMLSelectElement).value).toBe("7")
     expect((byLabel("Opens") as HTMLInputElement).value).toBe("2026-10-01")
     expect((byLabel("Closes") as HTMLInputElement).value).toBe("2026-11-15")
     expect((byLabel("Matric number format") as HTMLInputElement).value).toBe(
@@ -3345,7 +3351,7 @@ describe("the settings tab", () => {
     ).toBe("Kaduna")
   })
 
-  it("commits a date on change and the session on blur", async () => {
+  it("commits a date on change", async () => {
     withSettings()
     await openSettings()
 
@@ -3355,22 +3361,79 @@ describe("the settings tab", () => {
       { opensOn: "2026-09-15" },
       expect.anything()
     )
+  })
 
-    settingsSaved.mockClear()
+  /* ───────── B224 ask 4 · the session is chosen, never typed ───────── */
 
-    const session = byLabel("Session") as HTMLElement
+  /**
+   * ⚠ THE ID, NOT THE NAME. `admission_applications.session_id` is a real
+   * foreign key, and the typed string this replaced resolved to a row only by
+   * exact match — so a session with a typo in it silently had no semesters and
+   * no applications could be filed under it.
+   */
+  it("writes the session's id when one is chosen", async () => {
+    withSettings()
+    await openSettings()
 
-    await type(session, "2027/2028")
-
-    /* A PATCH per keystroke would write every half-typed session. */
-    expect(settingsSaved).not.toHaveBeenCalled()
-
-    await blur(session)
+    await choose(byLabel("Session") as HTMLElement, "8")
 
     expect(settingsSaved).toHaveBeenCalledWith(
-      { session: "2027/2028" },
+      { sessionId: 8 },
       expect.anything()
     )
+  })
+
+  /**
+   * THE PROMPT IS DRAWN ONLY WHILE NOTHING IS CHOSEN. A form that has a session
+   * must not be settable back to none by a stray click — the publish gate's own
+   * sentence is the way out of that state.
+   */
+  it("offers the prompt while no session is chosen", async () => {
+    withSettings({ sessionId: null })
+    await openSettings()
+
+    const select = byLabel("Session") as HTMLSelectElement
+
+    expect(Array.from(select.options).map((o) => o.textContent)).toEqual([
+      "Choose a session",
+      "2026/2027",
+      "2027/2028",
+    ])
+    expect(select.value).toBe("")
+  })
+
+  it("drops the prompt once a session is chosen", async () => {
+    withSettings()
+    await openSettings()
+
+    const select = byLabel("Session") as HTMLSelectElement
+
+    expect(Array.from(select.options).map((o) => o.textContent)).toEqual([
+      "2026/2027",
+      "2027/2028",
+    ])
+    expect(select.value).toBe("7")
+  })
+
+  /**
+   * ⚠ A SESSION THE LIST DOES NOT CARRY IS STILL SHOWN. `session_id` is
+   * `nullOnDelete` and the read asks for 50 rows, so an old form can name a
+   * session that is gone or off the end of the list — and a `<select>` with no
+   * matching option shows the FIRST one, which reads as a form filed under a
+   * year nobody chose.
+   */
+  it("keeps a session the list no longer carries", async () => {
+    withSettings({ sessionId: 3, session: "2019/2020" })
+    await openSettings()
+
+    const select = byLabel("Session") as HTMLSelectElement
+
+    expect(select.value).toBe("3")
+    expect(Array.from(select.options).map((o) => o.textContent)).toEqual([
+      "2019/2020",
+      "2026/2027",
+      "2027/2028",
+    ])
   })
 
   it("upper-cases the matric pattern as it is typed", async () => {

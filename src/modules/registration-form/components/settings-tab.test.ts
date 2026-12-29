@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 
 import { NIGERIAN_STATES } from "@/modules/registration-form/fixed-answers"
 import {
   DATE_ERROR,
   FEES_NOTE,
+  FEES_PRICED_ON_REVIEW,
   NOT_CLEARABLE,
   dateError,
   indigeneOptions,
@@ -223,5 +226,64 @@ describe("the card copy that ships without its data", () => {
       "afterSubmitMessage",
     ])
     expect([...NOT_CLEARABLE]).not.toContain("lateUntil")
+  })
+})
+
+/**
+ * B222 §9 — the registrar's Fees on submit card names the fees and prices none
+ * of them.
+ */
+describe("B222 §9 — the fees card names, and does not price", () => {
+  const drawn = readFileSync(
+    join(__dirname, "SettingsTab.tsx"),
+    "utf8"
+  ).replace(/\/\*[\s\S]*?\*\//g, "")
+
+  it("writes B222's line above the names", () => {
+    expect(FEES_PRICED_ON_REVIEW).toBe(
+      "Raised on submit, each priced for the student on their Review step:"
+    )
+  })
+
+  /*
+   * NO CONTRACT LINE AND NO AMOUNT COLUMN. B222 took `se.contractLine` and the
+   * amount span out of the builder canvas; a card that still drew either would
+   * be quoting a price for a student the registrar has not got.
+   *
+   * Comments are stripped first, because the docblock above the block quotes
+   * the very thing being asserted absent.
+   */
+  it("draws neither a contract line nor an amount", () => {
+    expect(drawn).not.toContain("contractLine")
+    expect(drawn).not.toContain("l.amt")
+    expect(drawn).not.toMatch(/feesOnSubmit[\s\S]{0,400}Geist Mono/)
+  })
+
+  it("draws the served names", () => {
+    expect(drawn).toContain("feesOnSubmit")
+    expect(drawn).toContain("FEES_PRICED_ON_REVIEW")
+  })
+
+  /*
+   * NOTHING AT ALL WHEN NOTHING IS NAMED. A school that raises no fee on
+   * submit is a real state, and the sentence would promise pricing on a step
+   * that prices nothing.
+   */
+  it("draws nothing when no fee is raised on submit", () => {
+    expect(drawn).toMatch(/\(settings\?\.feesOnSubmit \?\? \[\]\)\.length > 0/)
+  })
+
+  /*
+   * THE KEY IS OPTIONAL ON THE TYPE. A version published before it existed has
+   * no entry, and a required field would make every such read a type error
+   * while `?? []` is the only non-crashing reading at runtime.
+   */
+  it("treats a version published before the key as naming none", () => {
+    const types = readFileSync(
+      join(__dirname, "..", "types", "index.ts"),
+      "utf8"
+    )
+
+    expect(types).toContain("feesOnSubmit?: string[]")
   })
 })

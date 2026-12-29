@@ -45,6 +45,13 @@ const quote = (over: Partial<Quote> = {}): Quote => ({
   quotable: true,
   version: 3,
   assumed: false,
+  /*
+   * NULL BY DEFAULT — B219 §30. A quote with no dimensions is the honest base
+   * for these cases: none of them is about the contract line, so a fixture
+   * that invented a faculty would make every one of them assert against a
+   * state the server did not report.
+   */
+  pricedFor: null,
   fees: [fee()],
   payees: [
     {
@@ -294,5 +301,76 @@ describe("the discount code box", () => {
 
     expect(host.textContent).not.toContain("applied")
     expect(host.textContent).not.toContain("wasn't applied")
+  })
+})
+
+describe("the contract line (B219 §30)", () => {
+  const priced = {
+    state: "Kaduna",
+    faculty: "Science",
+    level: "100 Level",
+    programmeType: "Degree",
+  }
+
+  it("names the contract version and what it priced for", () => {
+    mount({ ok: true, quote: quote({ pricedFor: priced }) })
+
+    expect(host.textContent).toContain(
+      "From KASU's fee contract v3 \u00b7 for a Kaduna indigene, Science, 100 Level:"
+    )
+  })
+
+  /*
+   * §30: "It isn't shown as an empty heading." A form that asks none of the
+   * three questions prices without them, and the line is absent rather than
+   * drawn with gaps.
+   */
+  it("is absent when the server reported no dimensions", () => {
+    mount({ ok: true, quote: quote({ pricedFor: null }) })
+
+    expect(host.textContent).not.toContain("fee contract v")
+  })
+
+  it("is absent when every dimension is null", () => {
+    mount({
+      ok: true,
+      quote: quote({
+        pricedFor: {
+          state: null,
+          faculty: null,
+          level: null,
+          programmeType: null,
+        },
+      }),
+    })
+
+    expect(host.textContent).not.toContain("fee contract v")
+  })
+
+  /*
+   * DROPPED, NOT PRINTED EMPTY. An applicant who has answered their state but
+   * not yet reached faculty gets the part that is true.
+   */
+  it("drops the parts whose answers are missing", () => {
+    mount({
+      ok: true,
+      quote: quote({ pricedFor: { ...priced, faculty: null, level: null } }),
+    })
+
+    expect(host.textContent).toContain(
+      "From KASU's fee contract v3 \u00b7 for a Kaduna indigene:"
+    )
+  })
+
+  /*
+   * NOT WITH THE ASSUMED DISCLAIMER. There is no contract version of this
+   * school's to cite when the figures come from the standard contract, and the
+   * warn line already says why.
+   */
+  it("is absent while the figures come from the standard contract", () => {
+    mount({ ok: true, quote: quote({ assumed: true, pricedFor: priced }) })
+
+    expect(host.textContent).not.toContain("fee contract v")
+    expect(host.textContent).toContain("standard contract")
   })
 })

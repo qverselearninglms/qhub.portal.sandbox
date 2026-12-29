@@ -8,7 +8,12 @@ import Link from "next/link"
 import { ArrowRight, LogOut, Menu, X } from "lucide-react"
 import ThemeToggle from "../ThemeToggle"
 import Logo from "@/components/branding/Logo"
-import { roleDashboardPath, UserRole } from "@/config/nav.config"
+import { useTenantChrome } from "@/lib/tenant/chrome"
+import {
+  ADMISSION_HUB_PATH,
+  roleDashboardPath,
+  UserRole,
+} from "@/config/nav.config"
 import { cn } from "@/lib/utils"
 
 /**
@@ -26,6 +31,15 @@ const isActive = (pathname: string, href: string) =>
   pathname === href || pathname.startsWith(`${href}/`)
 
 export default function NavBar() {
+  /*
+   * B219 §25 ask 4 — the institution's own chrome, from the tenant record.
+   *
+   * `useTenantChrome` is the estate's one reader of GET /tenant/public and is
+   * already what the portal's own identity block uses. It returns null on a
+   * host that belongs to no school, and every read below tolerates that: an
+   * unresolved host draws no identity rather than somebody else's.
+   */
+  const chrome = useTenantChrome()
   const [scrolled, setScrolled] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const { data: session, status } = useSession()
@@ -58,10 +72,25 @@ export default function NavBar() {
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="flex h-16 items-center justify-between gap-4">
+          {/*
+            B219 §25 ask 4 — THE SCHOOL'S MARK, NOT THE PLATFORM'S.
+
+            This nav is the applicant's chrome: its one call site is the
+            admission form's layout. It carried a hard-coded
+            `/logo/logo-mark.png`, so somebody filling in a school's
+            application was looking at Qverse's mark where that school's
+            belongs.
+
+            A SCHOOL WITH NO LOGO GETS ITS NAME AND NO IMAGE, which is the rule
+            the identity block already follows: draw no identity rather than one
+            that is not this one. Falling back to the platform mark is the
+            behaviour being removed, so it is not the fallback either.
+          */}
           <Logo
             href="/"
-            src="/logo/logo-mark.png"
-            subtitle="Knowledge · Innovation · Service"
+            src={chrome?.logoUrl ?? undefined}
+            title={chrome?.school ?? ""}
+            subtitle={chrome?.short ?? ""}
             imageWidth={40}
             imageHeight={40}
             priority
@@ -122,9 +151,13 @@ export default function NavBar() {
                 "shadow-sm shadow-primary/25 transition-all duration-200",
                 "hover:-translate-y-px hover:shadow-md hover:shadow-primary/35"
               )}
-              href={
-                isAuthenticated ? dashboardHref : "/admission-application-form"
-              }
+              /*
+               * THE HUB, NOT THE FORM — see ADMISSION_HUB_PATH, which carries
+               * the reasoning: this control draws for a signed-out reader, so
+               * it cannot read the stage-5 switch, and the hub's own button
+               * reads it after sign-in instead.
+               */
+              href={isAuthenticated ? dashboardHref : ADMISSION_HUB_PATH}
             >
               {isAuthenticated ? "Dashboard" : "Apply Now"}
               <ArrowRight className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-0.5" />
@@ -204,11 +237,8 @@ export default function NavBar() {
 
               <div className="mt-3 flex items-center gap-2 border-t border-border pt-4">
                 <Link
-                  href={
-                    isAuthenticated
-                      ? dashboardHref
-                      : "/admission-application-form"
-                  }
+                  /* The desktop CTA's target, same reasoning. */
+                  href={isAuthenticated ? dashboardHref : ADMISSION_HUB_PATH}
                   onClick={closeMenu}
                   className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md bg-primary px-4 py-2.5 text-xs font-bold tracking-[0.08em] text-primary-foreground uppercase"
                 >

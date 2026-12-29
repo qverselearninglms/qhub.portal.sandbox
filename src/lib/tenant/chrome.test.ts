@@ -101,7 +101,48 @@ describe("chromeFor", () => {
       lettermark: "UL",
       learningTitle: "UNILAG Learning",
       staffEmailPlaceholder: "you@unilag.edu.ng",
+
+      /*
+       * B219 §25 ask 4 adds both, and BOTH BELONG IN THIS ASSERTION even
+       * though the fixture leaves them null — that is what pinning a key set
+       * is for. A chrome that gained two fields without this case gaining them
+       * is two fields nobody is checking, and the applicant's nav reads one of
+       * them to decide whether to draw the school's mark at all.
+       */
+      logoUrl: null,
+      accent: null,
     })
+  })
+
+  /*
+   * THE ONE RULE WORTH ITS OWN CASE: a school that has not uploaded a mark
+   * gets null, and the applicant's nav draws its name instead. The behaviour
+   * being removed was falling back to the PLATFORM's logo, so null must reach
+   * the caller rather than being filled in here.
+   */
+  it("passes the school's own logo and accent through, null included", () => {
+    expect(chromeFor(tenant())?.logoUrl).toBeNull()
+    expect(chromeFor(tenant())?.accent).toBeNull()
+
+    expect(
+      chromeFor(tenant({ logoUrl: "https://cdn.example/unilag.png" }))?.logoUrl
+    ).toBe("https://cdn.example/unilag.png")
+
+    expect(
+      chromeFor(tenant({ branding: { colors: { primary: "#1D5FBF" } } }))
+        ?.accent
+    ).toBe("#1D5FBF")
+  })
+
+  /*
+   * AND `sidebar` IS NOT THE ACCENT. It is the staff rail's colour; reading it
+   * here would tint an applicant's nav with a surface they never see.
+   */
+  it("does not take the sidebar colour as the accent", () => {
+    expect(
+      chromeFor(tenant({ branding: { colors: { sidebar: "#101828" } } }))
+        ?.accent
+    ).toBeNull()
   })
 
   it("shows no host when the institution has no primary domain", () => {
@@ -170,9 +211,8 @@ describe("signInErrorLine", () => {
       115, 110, 39, 116, 32, 98, 101, 108, 111, 110, 103, 32, 116, 111, 32, 97,
       32, 115, 99, 104, 111, 111, 108, 32, 111, 110, 32, 81, 118, 101, 114, 115,
       101, 46, 32, 67, 104, 101, 99, 107, 32, 116, 104, 101, 32, 97, 100, 100,
-      114, 101, 115, 115, 32, 121, 111, 117, 114, 32, 105, 110, 115, 116, 105,
-      116, 117, 116, 105, 111, 110, 32, 103, 97, 118, 101, 32, 121, 111, 117,
-      46,
+      114, 101, 115, 115, 32, 121, 111, 117, 114, 32, 115, 99, 104, 111, 111,
+      108, 32, 103, 97, 118, 101, 32, 121, 111, 117, 46,
     ])
   })
 })

@@ -15,7 +15,10 @@ import type {
   AcademicCalendarMeta,
   Semester,
 } from "@/modules/timetable/types/timetable.types"
-import type { WireIntegrationCheck } from "@/services/portalSettingsApi"
+import type {
+  PrimaryContact,
+  WireIntegrationCheck,
+} from "@/services/portalSettingsApi"
 import type { CurriculumLevel } from "@/types/school"
 
 /**
@@ -48,16 +51,27 @@ import type { CurriculumLevel } from "@/types/school"
  *
  * WHAT IS WITHHELD, AND WHY
  *
- * The canvas draws two more identity rows (Regulator, Primary contact) and a
- * calendar "Structure" row. `regulator` and `calendar_unit` ARE on the tenant
- * record, but only the platform console can read them
- * (Api/Platform/TenantController) — /tenant/public, which is what an
- * institution's own page resolves, carries neither, and "Primary contact" has
- * two candidate sources (support_email and the D8a primary admin) with no
- * ruling between them. A row drawn as "—" would state that nothing is
- * recorded, which is false for a school that answered the wizard. So those
- * rows are withheld until a tenant-readable field exists, rather than seeded,
- * guessed or dashed.
+ * The canvas draws one more identity row (Regulator) and a calendar
+ * "Structure" row. `regulator` and `calendar_unit` ARE on the tenant record,
+ * but only the platform console can read them (Api/Platform/TenantController)
+ * — /tenant/public, which is what an institution's own page resolves, carries
+ * neither. A row drawn as "—" would state that nothing is recorded, which is
+ * false for a school that answered the wizard. So those rows are withheld
+ * until a tenant-readable field exists, rather than seeded, guessed or dashed.
+ *
+ * PRIMARY CONTACT IS NO LONGER ONE OF THEM — B219 §32. It was withheld
+ * because it "has two candidate sources (support_email and the D8a primary
+ * admin) with no ruling between them"; §32 rules for the D8a primary admin,
+ * by name and work email, falling back to the next administrator the school
+ * still has.
+ *
+ * AND IT COMES FROM THE ADMIN-ONLY API, NOT /tenant/public. The other
+ * identity rows resolve from the public branding payload, whose own contract
+ * is "only what a sign-in page legitimately shows a stranger"
+ * (TenantPublicController) — a named staff member's work email is a different
+ * class of fact from a lettermark or a support address, and that endpoint is
+ * unauthenticated. §32 names the row and its contents, not its channel, so it
+ * is served beside the other things this card alone reads.
  */
 
 /** A shown row of a record card: its label and what the record says. */
@@ -117,12 +131,45 @@ function shown(value: string | null | undefined): string {
  * custom domain once that goes live, since the primary domain is what both the
  * emails and this row read.
  */
-export function institutionRows(tenant: TenantBranding | null): SettingsRow[] {
+export function institutionRows(
+  tenant: TenantBranding | null,
+  contact?: PrimaryContact | null
+): SettingsRow[] {
   return [
     { k: "Legal name", v: shown(tenant?.name) },
     { k: "Official domain", v: shown(tenant?.staffEmailDomain) },
     { k: "Tenant address", v: shown(tenant?.linkHost) },
+    /*
+      B219 §32 — the D8a primary admin, 4th as the canvas orders it (after
+      Regulator, which stays withheld).
+
+      A SEPARATE ARGUMENT, not a field on `tenant`, because it does not come
+      from the public branding payload the other three read. See the head: a
+      named staff member's work email does not belong on an unauthenticated
+      endpoint.
+    */
+    { k: "Primary contact", v: shown(contactLine(contact)) },
   ]
+}
+
+/**
+ * "Ada Obi · ada@mak.ac.ug", or the address alone where no name is recorded.
+ *
+ * THE MIDDLE DOT IS THE HOUSE SEPARATOR and the empty slot is dropped rather
+ * than padded, so a contact with no name reads as an address and never as
+ * " · ada@mak.ac.ug".
+ *
+ * IT RETURNS "" AND NOT THE DASH, so `shown()` decides the empty state once,
+ * in the same place it decides it for the other three rows. A school with no
+ * administrator recorded at all is the one case that is genuinely "not
+ * recorded", and that is exactly what it then reads.
+ */
+function contactLine(contact: PrimaryContact | null | undefined): string {
+  if (contact === null || contact === undefined) return ""
+
+  return [contact.name, contact.email]
+    .filter((part) => (part ?? "").trim() !== "")
+    .join(" · ")
 }
 
 /**
@@ -296,6 +343,7 @@ function rank(level: { numericValue: number }): number {
 
 export function Settings({
   tenant,
+  primaryContact,
   levels,
   calendar,
   checks,
@@ -311,6 +359,15 @@ export function Settings({
 }: {
   /** The institution this host resolved to; null on a host with none. */
   tenant: TenantBranding | null
+  /**
+   * §32's primary contact, from the ADMIN-ONLY read — see the head for why it
+   * is not a field on `tenant`.
+   *
+   * `undefined` while the read is in flight and `null` where the school has no
+   * administrator recorded; the row reads "not recorded" for both, because a
+   * contact that is still loading has nothing truer to say.
+   */
+  primaryContact?: PrimaryContact | null
   levels: string[]
   calendar: AcademicCalendarMeta | null | undefined
   checks: WireIntegrationCheck[] | undefined
@@ -365,7 +422,7 @@ export function Settings({
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <Card>
             <Heading>Institution</Heading>
-            {institutionRows(tenant).map((r) => (
+            {institutionRows(tenant, primaryContact).map((r) => (
               <Row key={r.k} label={r.k} value={r.v} />
             ))}
             <Note>

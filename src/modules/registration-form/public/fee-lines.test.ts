@@ -42,6 +42,13 @@ const quote = (over: Partial<Quote> = {}): Quote => ({
   quotable: true,
   version: 3,
   assumed: false,
+  /*
+   * NULL BY DEFAULT — B219 §30. A quote with no dimensions is the honest base
+   * for these cases: none of them is about the contract line, so a fixture
+   * that invented a faculty would make every one of them assert against a
+   * state the server did not report.
+   */
+  pricedFor: null,
   fees: [fee()],
   payees: [
     {

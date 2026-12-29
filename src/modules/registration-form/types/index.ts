@@ -65,12 +65,47 @@ export type RegistrationField = RegistrationFieldRules & {
   lockedBadge: string | null
   lockedReason: string | null
   optionsPinned: boolean
+
+  /**
+   * Where a select's options come from, when not from this form — B223 §4.
+   *
+   * `"semesters"` means the school's academic calendar fills it: the field
+   * carries no options of its own and the registrar cannot type any. `null` is
+   * every other field.
+   *
+   * NOT THE SAME AS `optionsPinned`, which is about the FEE CONTRACT's rule
+   * dimensions — faculty, level, programme type. Both mean "not the
+   * registrar's list", and they are different lists from different places, so
+   * the inspector draws a different sentence for each.
+   */
+  source?: string | null
   condition: null | {
     fieldId: number
     fieldLabel: string | null
     op: string
     value: string | null
   }
+
+  /*
+   * B209'S TWO COMPOSITE TYPES. All optional, because a response cached from
+   * before this deploy is a real thing a browser can be holding — the same
+   * reason `programmeFacets` is optional on the draft.
+   *
+   * `subFields` holds a group's own questions. They are RegistrationFields
+   * themselves, which is what lets the inspector and the renderer reuse every
+   * control they already have for a plain field — but they carry no step and
+   * never appear in a step's own `fields`.
+   */
+  itemLabel?: string | null
+  minItems?: number | null
+  maxItems?: number | null
+  subFields?: RegistrationField[]
+
+  exams?: string[]
+  sittings?: number | null
+  credit?: string | null
+  minCredits?: number | null
+  mustSubjects?: string[]
 }
 
 /**
@@ -107,7 +142,30 @@ export type RegistrationBrand = {
 }
 
 export type RegistrationSettings = {
+  /**
+   * The session's NAME, as the registrar reads it.
+   *
+   * ⚠ NO LONGER THE ONE THE FORM IS FOR — `sessionId` is, since B224 ask 4.
+   * This stays as the readable copy (and as what a form published before the
+   * column existed carries), exactly as `semesters` keeps a name beside each
+   * id. Written by the SERVER from the chosen row, never sent from here: a
+   * client that posted the pair could put a name on one session's id.
+   */
   session: string
+
+  /**
+   * The academic session this form is for — B224 ask 4.
+   *
+   * THIS IS WHAT AN APPLICATION IS FILED UNDER. `admission_applications`
+   * has a real `session_id` with a foreign key, and before this the form
+   * carried only a typed string — so a session with a typo in it resolved to
+   * nothing and the semesters dropdown came back empty with no sign of why.
+   *
+   * NULLABLE, because a form built before b224 has none and publishing it is
+   * now gated on choosing one. Null is "not chosen yet", which the publish
+   * card says out loud rather than this tab guessing at.
+   */
+  sessionId?: number | null
   opensOn: string | null
   closesOn: string | null
   lateUntil: string | null
@@ -118,6 +176,48 @@ export type RegistrationSettings = {
   oneSubmissionPerMatric: boolean
   indigeneState: string
   afterSubmitMessage: string
+  /**
+   * The NAMES of the fees raised on submit — B222 §9.
+   *
+   * Names only. The registrar has no applicant to price for, so the card that
+   * used to draw a contract line and amounts for a sample student now names
+   * the fees and sends the pricing to the applicant's own Review step.
+   *
+   * OPTIONAL, because a version published before the key existed has no entry
+   * at all and every reader must treat that as "none named" rather than
+   * crashing on an undefined map.
+   */
+  feesOnSubmit?: string[]
+
+  /**
+   * The school's semesters for this session — B223 §4.
+   *
+   * Served ONLY when a field on the form is fed by the calendar, so a form
+   * without one pays no lookup; absent and empty therefore mean different
+   * things, and both render the field empty rather than breaking the page.
+   *
+   * `{ id, name }` BECAUSE THE APPLICATION STORES THE SEMESTER, not its name:
+   * the option's value is the id and the name is only what the applicant
+   * reads. §4 is explicit that a renamed semester must not orphan an
+   * application that chose it.
+   */
+  semesters?: Array<{ id: number; name: string }>
+
+  /**
+   * THE SCHOOL'S ACADEMIC SESSIONS, for the Session select — B224 ask 4.2.
+   *
+   * ⚠ SERVED WITH THE DRAFT RATHER THAN FETCHED, for the reason `semesters` is:
+   * this form answers on TWO hosts, the school's own portal and the platform
+   * console, and `/academic-calendar/sessions` is the portal's route alone. A
+   * client fetching it directly would work for a registrar and 404 for a Qverse
+   * operator standing the school up — which is the reading B143 §5 forbids,
+   * since a 404 here draws as an empty list and an empty list reads as "this
+   * school has no sessions".
+   *
+   * OPTIONAL, because a version published before the key existed has none; see
+   * `sessionOptions`, which treats absent as "keep the one the form has".
+   */
+  sessions?: Array<{ id: number; name: string }>
 }
 
 export type RegistrationDraft = {
@@ -149,6 +249,22 @@ export type RegistrationDraft = {
     string,
     { faculty: string | null; type: string | null }
   >
+
+  /*
+   * THE LISTS B209'S TWO PANELS ARE BUILT FROM, served beside the palette.
+   *
+   * ⚠ WITHOUT THEM NEITHER PANEL HAS A SOURCE and a grid cannot be configured
+   * at all: the palette says a type "takesExams", not which exams. Holding a
+   * copy here instead would be a second list to disagree with the server's —
+   * and since the server measures the required subjects against its own, a
+   * subject offered here but absent there would be chosen, saved, and then
+   * refused on publish.
+   *
+   * No grades: the builder sets the credit from a closed strip of three and
+   * never shows a grade. The applicant's form draws those, from the public
+   * payload's own `examReference`.
+   */
+  examReference?: { exams: string[]; subjects: string[] }
 }
 
 /**
@@ -177,6 +293,19 @@ export type RegistrationPaletteRow = {
   takesRequired: boolean
   takesCondition: boolean
   canBeConditionSource: boolean
+
+  /*
+   * B209'S TWO COMPOSITE TYPES, each flag answering a different question the
+   * inspector asks. `repeats` is "does it hold a list of entries", which
+   * decides the item noun and the entry bounds; `holdsSubFields` is "does it
+   * hold questions of its own", which decides the sub-question editor; and
+   * `takesExams` is the grid's five attributes. They are separate because a
+   * grid repeats WITHOUT holding sub-questions — its rows are subjects, not
+   * questions a registrar wrote.
+   */
+  repeats: boolean
+  holdsSubFields: boolean
+  takesExams: boolean
 }
 
 /**

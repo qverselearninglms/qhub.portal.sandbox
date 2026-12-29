@@ -22,9 +22,22 @@ export const STAFF_EMAIL_PLACEHOLDER_FALLBACK = "you@your school's domain"
 /**
  * Bundle 62 ruling 6c (README38:1335-1337), wrap collapsed, by script: the
  * sign-in cards on a host that belongs to no school.
+ *
+ * B219 §34 REWRITES ITS SECOND SENTENCE, from "the address your institution
+ * gave you" to "your school". §34 is a total rule on this surface — "in the
+ * institution portal the word is 'school', everywhere a school reads it" —
+ * and this string is read by somebody trying to reach a school's portal, so
+ * it is inside that scope and not an exception to it.
+ *
+ * NOTED BECAUSE IT OVERWRITES A PREVIOUSLY RULED STRING rather than filling a
+ * gap. B62 6c is quoted verbatim in the bundle it shipped with, so anyone
+ * diffing this line against that bundle will find it changed; §34, dated
+ * later, is what changed it. The first sentence already said "school" and is
+ * untouched, which is itself the argument: the two halves of one sentence
+ * pair were naming the same thing two ways.
  */
 export const SCHOOL_NOT_FOUND =
-  "That address doesn't belong to a school on Qverse. Check the address your institution gave you."
+  "That address doesn't belong to a school on Qverse. Check the address your school gave you."
 
 /**
  * The initials on the white sign-in tiles: the accent, SA38:54. Bundle 62
@@ -86,6 +99,31 @@ export type TenantChrome = {
   lettermark: string
   learningTitle: string
   staffEmailPlaceholder: string
+
+  /**
+   * The school's own mark, or null.
+   *
+   * B219 §25 ask 4 — THE APPLICANT'S CHROME WAS SHOWING QVERSE'S LOGO. The
+   * admission form keeps the portal chrome, which is right, but its NavBar
+   * carried a hard-coded `/logo/logo-mark.png`: an applicant filling in a
+   * school's form was looking at the platform's mark where the school's
+   * belongs.
+   *
+   * NULL IS DRAWN AS NO LOGO, NOT AS A PLACEHOLDER. A school that has not
+   * uploaded one gets its name, on the same rule the identity block already
+   * follows — draw no identity rather than one that is not this one.
+   */
+  logoUrl: string | null
+
+  /**
+   * The institution's accent, or null.
+   *
+   * Taken from the tenant record rather than from a form's Branding tab: the
+   * admission form is not a builder form and has no brand of its own, which is
+   * §25 ask 3's open question. The tenant's colour is the same school's colour
+   * either way, and reading it here does not depend on that answer.
+   */
+  accent: string | null
 }
 
 /**
@@ -104,6 +142,14 @@ export function chromeFor(tenant: TenantBranding | null): TenantChrome | null {
     lettermark: tenant.lettermark ?? "",
     learningTitle: learningTitle(tenant),
     staffEmailPlaceholder: staffEmailPlaceholder(tenant.staffEmailDomain),
+    logoUrl: tenant.logoUrl,
+
+    /*
+     * `primary` IS THE ONE THE CHROME USES. The record carries a small set of
+     * brand colours and `sidebar` is a different surface's; picking it here
+     * would tint the applicant's nav with the staff rail's colour.
+     */
+    accent: tenant.branding?.colors?.primary ?? null,
   }
 }
 

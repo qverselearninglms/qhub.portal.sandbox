@@ -341,3 +341,62 @@ export function registrationHeadLine(
     versions.liveVersion
   } · ${clause}${tail}`
 }
+
+/*
+ * ===================================================================
+ * B209 §5 · THE TWO-FORM SWITCHER
+ * ===================================================================
+ * `Registration Form Builder.dc.html:531`. Two tabs above the builder, each
+ * with a label and a line saying who it is for.
+ *
+ * ⚠ IT IS NOT A FILTER OVER ONE FORM. The two are separate rows —
+ * `unique(kind)` gives exactly one of each per institution — with their own
+ * steps, their own fields and their own publish history. Switching re-reads
+ * the draft under a different key; it does not re-render the same one.
+ */
+export type FormKindTab = {
+  kind: string
+  label: string
+  /** The line under the label, saying who the form is for. */
+  sub: string
+}
+
+export const FORM_KIND_TABS: FormKindTab[] = [
+  {
+    kind: "register",
+    label: "Registration form",
+    sub: "Admitted students register for the session",
+  },
+  {
+    kind: "apply",
+    label: "Admission application",
+    sub: "Applicants apply for a place",
+  },
+]
+
+/**
+ * What switching to a kind resets.
+ *
+ * ⚠ THE SELECTED STEP AND FIELD MUST GO. They are ids from the form being left
+ * behind, and the two forms' ids come from the same table — so a step id from
+ * the registration form can genuinely exist on the application, and leaving it
+ * set would highlight a row the registrar never chose. The canvas's own
+ * handler does the same: `{ kind, tab: "build", sel: …, fsel: null }`.
+ *
+ * AND THE TAB GOES BACK TO BUILD, because Preview and Publish are about the
+ * form you were looking at. Landing on Publish for a form you have not seen
+ * invites publishing it.
+ */
+export function switchingToKind(kind: string): {
+  kind: string
+  tab: RegistrationTabKey
+  stepId: null
+  fieldId: null
+} {
+  return { kind, tab: "build", stepId: null, fieldId: null }
+}
+
+/** Whether this tab is the one showing. */
+export function kindTabIsOn(tab: FormKindTab, showing: string): boolean {
+  return tab.kind === showing
+}

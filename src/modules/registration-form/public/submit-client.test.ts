@@ -5,6 +5,7 @@ import type { Answer } from "@/modules/registration-form/components/field-render
 import {
   formRefusalSaid,
   submitRegistration,
+  submitApplication,
 } from "@/modules/registration-form/public/submit-client"
 
 /**
@@ -622,5 +623,157 @@ describe("a registration that carries files", () => {
       "https://kasu.qhub.localhost/api/registration-form/kasu/submissions"
     )
     expect(fetcher.mock.calls[0][1].method).toBe("POST")
+  })
+})
+
+/**
+ * B209 §5 · THE ADMISSION APPLICATION'S OWN SUBMIT.
+ *
+ * ⚠ THE REFUSAL PATHS ARE THE POINT. The two submits share one function, so a
+ * regression that broke the application's per-field lines would break the
+ * registration form's too — and the other way round. These cases assert the
+ * sharing holds rather than re-testing each branch twice.
+ */
+describe("B209 · submitting an admission application", () => {
+  const applied = (over: Record<string, unknown> = {}) => ({
+    version: 2,
+    answers: new Map<number, Answer>([[10, "Okafor"]]),
+    ...over,
+  })
+
+  it("posts to the portal's own address, not a public one", async () => {
+    const fetcher = vi.fn().mockResolvedValue(created(RECEIPT))
+
+    await submitApplication(BASE, "tok-123", applied(), CTX, fetcher)
+
+    expect(fetcher.mock.calls[0][0]).toBe(
+      `${BASE}/admissions/applications/form`
+    )
+
+    /*
+     * NOTHING NAMES THE SCHOOL IN THE PATH — the host does, as it does for
+     * every signed-in read. Asserted on the path rather than the whole URL,
+     * because `BASE` is `https://kasu.qhub.localhost/api` and a check against
+     * the URL would be satisfied by the host label it already carries.
+     */
+    expect(String(fetcher.mock.calls[0][0]).slice(BASE.length)).toBe(
+      "/admissions/applications/form"
+    )
+  })
+
+  it("sends the applicant's token", async () => {
+    const fetcher = vi.fn().mockResolvedValue(created(RECEIPT))
+
+    await submitApplication(BASE, "tok-123", applied(), CTX, fetcher)
+
+    expect(fetcher.mock.calls[0][1].headers).toMatchObject({
+      Authorization: "Bearer tok-123",
+    })
+  })
+
+  /** An application raises no fees, so there is no price for a code. */
+  it("never sends a discount code", async () => {
+    const fetcher = vi.fn().mockResolvedValue(created(RECEIPT))
+
+    await submitApplication(BASE, "tok-123", applied(), CTX, fetcher)
+
+    expect(JSON.parse(fetcher.mock.calls[0][1].body)).not.toHaveProperty("code")
+  })
+
+  it("hands back the receipt", async () => {
+    const fetcher = vi.fn().mockResolvedValue(created(RECEIPT))
+
+    await expect(
+      submitApplication(BASE, "tok-123", applied(), CTX, fetcher)
+    ).resolves.toEqual({ ok: true, receipt: RECEIPT })
+  })
+
+  /* The shared refusal paths, asserted through the application's door. */
+  it("paints per-field lines from ANSWERS_NEED_FIXING", async () => {
+    const fetcher = vi.fn().mockResolvedValue(
+      refused({
+        code: "ANSWERS_NEED_FIXING",
+        fields: [{ fieldId: 10, said: "Enter your surname." }],
+      })
+    )
+
+    const outcome = await submitApplication(
+      BASE,
+      "tok-123",
+      applied(),
+      CTX,
+      fetcher
+    )
+
+    expect(outcome.ok).toBe(false)
+    expect(outcome.ok === false && outcome.kind).toBe("fields")
+  })
+
+  it("reads an unreachable server as unreachable", async () => {
+    const fetcher = vi.fn().mockRejectedValue(new Error("offline"))
+
+    await expect(
+      submitApplication(BASE, "tok-123", applied(), CTX, fetcher)
+    ).resolves.toEqual({ ok: false, kind: "unreachable" })
+  })
+
+  /** Files go as multipart, where naming a Content-Type breaks the parts. */
+  it("sends files as multipart with the token still on", async () => {
+    const fetcher = vi.fn().mockResolvedValue(created(RECEIPT))
+
+    await submitApplication(
+      BASE,
+      "tok-123",
+      applied({
+        files: new Map([
+          [11, new File(["x"], "result.pdf", { type: "application/pdf" })],
+        ]),
+      }),
+      CTX,
+      fetcher
+    )
+
+    const init = fetcher.mock.calls[0][1]
+
+    expect(init.headers).toMatchObject({ Authorization: "Bearer tok-123" })
+    expect(init.headers).not.toHaveProperty("Content-Type")
+    expect(init.body).toBeInstanceOf(FormData)
+  })
+})
+
+/**
+ * ===================================================================
+ * THE TWO B224 REFUSALS THE MAPPER THROWS — asks 3 and 4.3
+ * ===================================================================
+ * ⚠ THESE ARRIVE AS FORM-LEVEL CODES, WHICH IS THE WHOLE POINT. Both sentences
+ * were added to the per-FIELD table, where neither can ever be reached: the
+ * mapper throws them bare, after the submission is stored, when the per-field
+ * refusal pass is over. So the applicant read the catch-all — "This
+ * registration didn't go through" — about an application, for a refusal whose
+ * sentence Design had already written.
+ *
+ * Each case asserts the ruled sentence AND that it is not the fallback, since
+ * the fallback is a plausible-looking string that would pass a weaker check.
+ */
+describe("the refusals the application's write raises", () => {
+  const FALLBACK =
+    "This registration didn't go through. Check it and try again — your answers are saved on this device."
+
+  it("draws B224 ask 3's sentence for a mode the school does not offer", () => {
+    const said = formRefusalSaid("MODE_OF_STUDY_NOT_OFFERED", {}, CTX)
+
+    expect(said).toBe("That mode of study isn't one this school offers.")
+    expect(said).not.toBe(FALLBACK)
+  })
+
+  it("draws B224 ask 4.3's sentence for a term outside the session", () => {
+    const said = formRefusalSaid("START_TERM_NOT_IN_SESSION", {}, CTX)
+
+    expect(said).toBe("That start term isn't one of this session's semesters.")
+    expect(said).not.toBe(FALLBACK)
+  })
+
+  it("still falls back for a code nobody has drawn a sentence for", () => {
+    expect(formRefusalSaid("SOMETHING_NOBODY_DREW", {}, CTX)).toBe(FALLBACK)
   })
 })

@@ -186,9 +186,35 @@ function answerTo(
   return typeof held === "string" ? held.trim() : ""
 }
 
-/** Whether a field is the programme question. */
+/** Whether a field is a programme question — either of the two. */
 export function isProgrammeField(field: RenderableField): boolean {
   return field.type === "programme" || field.locked === PROGRAMME
+}
+
+/**
+ * The FIRST choice, which is the locked one.
+ *
+ * ⚠ TOLD APART BY THE LOCK AND NOT BY A SEED KEY, because the public read does
+ * not carry one. `publicField()` is a whitelist and `canvasKey` is deliberately
+ * not in it — the applicant's client posts answers by field id and has no use
+ * for the key, and the mapper reads the frozen snapshot server-side.
+ *
+ * The lock is a better discriminator anyway: `LockedField::PROGRAMME` cannot be
+ * removed from a form or cleared from its field, so "the locked programme
+ * question" is a thing every published application has exactly one of. A
+ * registrar can add a third programme picker; they cannot add a second locked
+ * one.
+ */
+export function isFirstChoiceProgramme(field: RenderableField): boolean {
+  return field.locked === PROGRAMME
+}
+
+/**
+ * Any OTHER programme question — the seeded second choice (B224 ask 5), and
+ * any further one a registrar added.
+ */
+export function isSecondChoiceProgramme(field: RenderableField): boolean {
+  return isProgrammeField(field) && !isFirstChoiceProgramme(field)
 }
 
 /**

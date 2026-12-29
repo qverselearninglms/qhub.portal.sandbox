@@ -346,3 +346,127 @@ describe("whether the fees are there", () => {
     expect(feesAreMissing(receipt({ feesRaised: true, fees: [] }))).toBe(false)
   })
 })
+
+/**
+ * B209 §5 · WHAT AN APPLICATION'S CONFIRMATION SAYS.
+ *
+ * The canvas draws "Application submitted" and stops (`:393`) — there is
+ * nothing further for the applicant to do, because no fees are raised on
+ * submit and the admissions office is the next actor.
+ */
+describe("B209 · the heading an application is confirmed with", () => {
+  const applied = (over: Partial<SubmissionReceipt> = {}): SubmissionReceipt =>
+    receipt({ status: "AWAITING_PAYMENT", ...over })
+
+  it("says 'Application submitted' on an apply form", () => {
+    expect(doneTitle(applied(), "2026/2027", "apply")).toBe(
+      "Application submitted"
+    )
+  })
+
+  /**
+   * ⚠ THE KIND IS CHECKED BEFORE COMPLETENESS, and this is the case that
+   * proves it. An apply submission raises no fees, so it looks INCOMPLETE by
+   * the register form's measure — and a complete one must not be relabelled
+   * either. Both answer with the application's own heading.
+   */
+  it("says so whether or not the receipt looks complete", () => {
+    expect(
+      doneTitle(applied({ status: "COMPLETE" }), "2026/2027", "apply")
+    ).toBe("Application submitted")
+
+    expect(
+      doneTitle(applied({ status: "AWAITING_PAYMENT" }), null, "apply")
+    ).toBe("Application submitted")
+  })
+
+  /** A register form is untouched by any of this. */
+  it("leaves a registration's two headings alone", () => {
+    expect(doneTitle(applied(), "2026/2027", "register")).toBe(
+      "Registration received"
+    )
+
+    expect(
+      doneTitle(receipt({ status: "COMPLETE" }), "2026/2027", "register")
+    ).toBe("You're registered for 2026/2027")
+  })
+
+  /** A form served no kind is a registration form, here as everywhere. */
+  it("treats a kindless form as a registration form", () => {
+    expect(doneTitle(applied(), "2026/2027")).toBe("Registration received")
+  })
+})
+
+/**
+ * ===================================================================
+ * THE APPLICATION'S DONE SCREEN — B209 §5
+ * ===================================================================
+ * ⚠ THE RECEIPT THESE READ IS THE ONE THE SERVER REALLY SENDS: an application
+ * raises nothing, so `ApplicantApplicationFormController` answers
+ * `status: COMPLETE` with `fees: []` and `feesRaised: true`, all three
+ * truthfully. That truthful receipt is exactly what sent every one of these
+ * helpers down its registration branch, so a fixture with an "incomplete"
+ * application receipt would prove nothing.
+ *
+ * Nothing in this block was covered before: 477 tests in this directory passed
+ * while an applicant was being told their registration was complete, receipts
+ * were on their way, and their LMS invitation had been sent.
+ */
+describe("the application's done screen", () => {
+  const applied = () =>
+    receipt({
+      reference: "APP-2026-00007",
+      matric: "",
+      fees: [],
+      feesRaised: true,
+      payees: [],
+      payToken: null,
+      status: "COMPLETE",
+    })
+
+  it("draws no status pill, because both of its texts are false", () => {
+    expect(statusPill(applied(), "apply")).toBeNull()
+
+    // And the register form is untouched by the clause that does it.
+    expect(statusPill(applied())?.text).toBe("REGISTRATION COMPLETE")
+  })
+
+  it("draws the registrar's own message rather than a receipts promise", () => {
+    const theirs =
+      "Your application is with the admissions office; you'll hear from us by 15 March."
+
+    expect(doneBody(applied(), "ada@example.test", theirs, null, "apply")).toBe(
+      theirs
+    )
+
+    /*
+     * THE BUG THIS PINS. Without the apply clause the body took the
+     * `isComplete` branch and returned the receipts line, so the registrar's
+     * message had no state at all in which it could be drawn on an
+     * application.
+     */
+    expect(doneBody(applied(), "ada@example.test", theirs, null)).toBe(
+      "Receipts are on their way to ada@example.test."
+    )
+  })
+
+  it("promises no receipts and no LMS invitation", () => {
+    expect(
+      whatHappensNext(applied(), "ada@example.test", "KASU", "apply")
+    ).toEqual([])
+
+    // What a student is told, for contrast — and what an applicant was told.
+    const student = whatHappensNext(applied(), "ada@example.test", "KASU")
+
+    expect(student).toHaveLength(2)
+    expect(student[1]?.detail).toBe(
+      "Your invitation to the KASU LMS is sent now."
+    )
+  })
+
+  it("still names the submission an application", () => {
+    expect(doneTitle(applied(), "2026/2027", "apply")).toBe(
+      "Application submitted"
+    )
+  })
+})

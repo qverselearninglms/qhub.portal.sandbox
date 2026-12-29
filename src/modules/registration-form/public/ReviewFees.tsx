@@ -102,6 +102,46 @@ export function ReviewFees({
   )
 }
 
+/**
+ * §30's quote line, or nothing.
+ *
+ * THE ORDER IS THE DRAWN ONE — state, then faculty, then level — and each part
+ * is dropped when its answer is absent rather than printed empty. The canvas
+ * hardcodes "Science, 100 Level" as its sample; those are the APPLICANT's
+ * answers here, which is what §30 rules and what makes the sample seed data
+ * rather than a spec.
+ *
+ * NULL RATHER THAN A PARTIAL SENTENCE WHEN NOTHING IS KNOWN. A line reading
+ * "From KASU's fee contract v3 · for a:" is worse than no line, and §30 says
+ * the card is hidden rather than shown as an empty heading.
+ */
+function contractLine(quote: Quote, short: string | null) {
+  const priced = quote.pricedFor
+
+  if (priced === null) return null
+
+  const parts = [
+    priced.state === null || priced.state.trim() === ""
+      ? null
+      : `${priced.state} indigene`,
+    priced.faculty,
+    priced.level,
+  ].filter((part): part is string => part !== null && part.trim() !== "")
+
+  if (parts.length === 0) return null
+
+  const school = (short ?? "").trim()
+
+  return (
+    <div style={{ ...MUTED, marginTop: 8 }}>
+      {school === ""
+        ? `From this school's fee contract v${String(quote.version)}`
+        : `From ${school}'s fee contract v${String(quote.version)}`}
+      {` \u00b7 for a ${parts.join(", ")}:`}
+    </div>
+  )
+}
+
 function Figures({
   outcome,
   short,
@@ -137,6 +177,24 @@ function Figures({
     <>
       {billsSomething(quote) ? (
         <>
+          {/*
+           * WHAT THESE FIGURES WERE PRICED FOR — B219 §30.
+           *
+           * The quote is the APPLICANT's, priced from their own answers, and
+           * this line says which answers: "From KASU's fee contract v3 · for a
+           * Kaduna indigene, Science, 100 Level:".
+           *
+           * HIDDEN UNTIL THOSE ANSWERS EXIST, which §30 says in as many words
+           * — "It isn't shown as an empty heading." A form that asks no
+           * faculty question, or an applicant who has not reached those
+           * questions, gets no line rather than one with gaps in it.
+           *
+           * NOT DRAWN WITH THE ASSUMED DISCLAIMER. When the figures come from
+           * the standard contract there is no contract VERSION of this
+           * school's to cite, and the warn line below already says why.
+           */}
+          {quote.assumed ? null : contractLine(quote, short)}
+
           <div style={MUTED}>Raised as soon as you submit</div>
 
           {feeLines(quote, short).map((line, index) => (

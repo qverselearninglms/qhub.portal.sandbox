@@ -75,7 +75,21 @@ export type SubmissionReceipt = {
    * outlives the session — see `saved-progress.ts` for what this module does
    * persist and why this is not in it.
    */
-  payToken: string
+  /**
+   * ⚠ NULL ON AN APPLICATION, which is why this is not a bare `string`.
+   *
+   * The capability exists to authorise paying a registration's invoices. An
+   * application raises none, so there is nothing for a token to authorise and
+   * `ApplicantApplicationFormController` sends null — truthfully, rather than
+   * minting a capability for a payment that cannot happen or sending an empty
+   * string that reads as a token.
+   *
+   * `PayPanel` is the only reader and is never mounted on an application
+   * (`StudentApplication` passes `pay={null}`), but it guards the null anyway:
+   * the type is what proves the reader cannot be handed one, and a comment
+   * promising it would not.
+   */
+  payToken: string | null
   /** False means billing did not happen — NOT that nothing is owed. */
   feesRaised: boolean
   codeApplied: boolean
@@ -100,7 +114,36 @@ export function isComplete(receipt: SubmissionReceipt): boolean {
 /** The pill over the reference (`:298`). */
 export type StatusPill = { text: string; tone: string; background: string }
 
-export function statusPill(receipt: SubmissionReceipt): StatusPill {
+/**
+ * ===================================================================
+ * AN APPLICATION GETS NO PILL, BECAUSE BOTH OF ITS TEXTS ARE FALSE
+ * ===================================================================
+ * The canvas's done screen is registration's from end to end — the pill, the
+ * title, the fee groups and the payment cards are all composed from `sub.inv`
+ * and `sub.status` (`:315-325`). There is NO apply branch in it, so neither of
+ * the two pill texts was written with an application in mind:
+ *
+ *   - "REGISTRATION COMPLETE" is drawn on an application, which has registered
+ *     nobody. The applicant has not been offered a place and may never be.
+ *   - "SUBMITTED · AWAITING PAYMENT" is the other arm, and an application
+ *     raises no fees at all, so it can never be the right one either.
+ *
+ * ⚠ RETURNING null IS NOT THE SAME AS DROPPING AN AFFORDANCE. The heading
+ * directly beneath says what happened, in the one sentence this screen has
+ * that is about an application. A pill asserting a state the applicant is not
+ * in is worse than no pill: it is read, believed and acted on.
+ *
+ * THE APPLICATION'S OWN PILL IS DESIGN'S. It is asked for in DESIGN_ASKS.md
+ * together with the rest of this screen; nothing here invents one.
+ */
+export function statusPill(
+  receipt: SubmissionReceipt,
+  kind?: string
+): StatusPill | null {
+  if (kind === "apply") {
+    return null
+  }
+
   return isComplete(receipt)
     ? {
         text: "REGISTRATION COMPLETE",
@@ -124,8 +167,30 @@ export function statusPill(receipt: SubmissionReceipt): StatusPill {
  */
 export function doneTitle(
   receipt: SubmissionReceipt,
-  session: string | null
+  session: string | null,
+  kind?: string
 ): string {
+  /*
+   * AN APPLY FORM NEVER COMPLETES THE WAY A REGISTRATION DOES — B209 §5. No
+   * fees are raised on submit, so the "awaiting payment" half of this screen
+   * has no apply equivalent and the admissions office is the next actor.
+   *
+   * ⚠ THIS SENTENCE IS OURS, NOT THE CANVAS'S. An earlier pass recorded it as
+   * drawn at `Registration Form.dc.html:393`; that file is 343 lines long and
+   * contains no "Application submitted" in any copy of the bundle. The
+   * canvas's done screen has no apply branch whatsoever. So this is a
+   * placeholder standing in for copy Design owes, and it is listed as ours in
+   * DESIGN_ASKS.md rather than as something already ruled.
+   *
+   * ⚠ SO THE KIND IS CHECKED BEFORE `isComplete`, not after. An apply
+   * submission carries no fees to settle, which makes its receipt look
+   * incomplete by the register form's measure — and "Registration received"
+   * on an application is simply the wrong noun.
+   */
+  if (kind === "apply") {
+    return "Application submitted"
+  }
+
   if (!isComplete(receipt)) {
     return "Registration received"
   }
@@ -147,8 +212,31 @@ export function doneBody(
   receipt: SubmissionReceipt,
   email: string | null,
   afterSubmitMessage: string | null,
-  code: string | null
+  code: string | null,
+  kind?: string
 ): string {
+  /*
+   * ⚠ AN APPLICATION TAKES THE REGISTRAR'S MESSAGE, NEVER THE RECEIPTS LINE.
+   *
+   * The branch below keys on `isComplete`, and the application's receipt
+   * answers `status: COMPLETE` — truthfully, because an application owes
+   * nothing. The consequence, before this clause, was that EVERY application
+   * drew "Receipts are on their way." — a promise of receipts for a form that
+   * raises no fees and sends none — and the registrar's own after-submit
+   * message, the one piece of copy on this screen that is theirs, became
+   * unreachable on the apply form in every state.
+   *
+   * THE REGISTRAR'S TEXT IS NOT OURS TO COMPOSE OR WITHHOLD. On an
+   * application it is the whole body, which is also the only sentence here
+   * that can say what happens next without inventing it.
+   */
+  if (kind === "apply") {
+    const registrars = (afterSubmitMessage ?? "").trim()
+    const clause = codeClauseSaid(receipt, code)
+
+    return [registrars, clause].filter((each) => each !== "").join(" ")
+  }
+
   if (isComplete(receipt)) {
     const named = (email ?? "").trim()
 
@@ -222,8 +310,28 @@ export type NextStep = { ordinal: string; title: string; detail: string }
 export function whatHappensNext(
   receipt: SubmissionReceipt,
   email: string | null,
-  short: string | null
+  short: string | null,
+  kind?: string
 ): NextStep[] {
+  /*
+   * ⚠ BOTH ROWS ARE FALSE ON AN APPLICATION, so an application has none.
+   *
+   *   - Row 1 promises "A copy of this registration and your receipts" — a
+   *     registration the applicant has not made and receipts for fees that
+   *     were never raised.
+   *   - Row 2 is `lmsRow`, whose `isComplete` arm states "Your invitation to
+   *     the {school} LMS is sent now." An applicant gets no LMS account
+   *     unless admissions offers them a place, which is precisely what has
+   *     not happened yet. `receipt.fees` is empty on an application, so that
+   *     arm is the one it always takes.
+   *
+   * THE APPLICANT'S OWN NEXT STEPS ARE DESIGN'S, and asked for. Drawing the
+   * student's by default told every applicant their place was settled.
+   */
+  if (kind === "apply") {
+    return []
+  }
+
   const rows: Array<[string, string]> = []
 
   const named = (email ?? "").trim()

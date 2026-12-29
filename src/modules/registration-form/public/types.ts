@@ -58,11 +58,41 @@ export type PublicSettings = {
   closesOn: string | null
   /** How long the form stays open after closing — a form setting (B93 §2). */
   lateUntil: string | null
+
+  /**
+   * The school's semesters for this session — B223 §4.
+   *
+   * OPTIONAL, and absent is not the same as empty: the server sends the key
+   * only when a field on this form is fed by the calendar, and sends it as an
+   * empty list when the session matches no calendar row. Both draw the field
+   * with no options; neither may break the page.
+   *
+   * `{ id, name }` because the application stores the semester, not its name.
+   */
+  semesters?: Array<{ id: number; name: string }>
 }
 
 /** What every published state carries, whatever the window says. */
 type Published = {
   version: number
+
+  /**
+   * Which of the two forms this is — B209 §1: "register" or "apply".
+   *
+   * ⚠ THE TWO DIFFER IN WHAT THEY DO, not only in wording. An apply form draws
+   * no fee box and raises no fees on submit — the fee, where a school charges
+   * one, is paid at the admission hub's Pay step before the form opens — where
+   * a register form submits into a payment step. A screen that guessed would
+   * either hide a fee a student owes or ask an applicant to pay twice.
+   *
+   * ON `Published` RATHER THAN THE OPEN STATE, because the server serves it
+   * with every published state, not only OPEN.
+   *
+   * Optional, and absent means "register": that is what every row in
+   * production carries today and what a response cached from before this
+   * deploy means.
+   */
+  kind?: string
   school: string | null
   short: string | null
   /**
@@ -153,6 +183,28 @@ export type PublicFormOpen = Published & {
    * real thing a browser can be holding.
    */
   programmeFacets?: Record<string, ProgrammeFacet>
+
+  /**
+   * The subjects and grades a results grid is drawn from — B209 §5.
+   *
+   * NULL WHEN THE FORM HAS NO GRID, which is a form telling you it has nothing
+   * to draw rather than a server that cannot. The key is served either way:
+   * absent means a server older than B209, and a client that has to tell those
+   * apart reads the key rather than its value.
+   *
+   * ⚠ THE SUBJECTS HAVE NO CLIENT-SIDE FALLBACK, deliberately. The grades do,
+   * because nine ranked grades are stable and a missing strip would stop the
+   * grid dead. Thirty-six subjects are not: a stale copy would offer one the
+   * server does not hold, which is chosen, submitted, and refused against a
+   * list the applicant was never shown.
+   *
+   * Optional for the same reason as `programmeFacets`: a response cached from
+   * before this deploy is a real thing a browser can be holding.
+   */
+  examReference?: {
+    subjects: string[]
+    grades: string[]
+  } | null
 }
 
 /** Published, but the window has not opened. */

@@ -101,12 +101,16 @@ export type Notice = { title: string; body: string }
 export function beforeOpeningNotice(
   opensOn: string | null,
   closesOn: string | null,
-  lateUntil: string | null
+  lateUntil: string | null,
+  kind?: string
 ): Notice {
   const opens = fmtDayYear(opensOn ?? "")
 
   return {
-    title: `Registration opens ${opens}`,
+    title:
+      kind === "apply"
+        ? `Applications open ${opens}`
+        : `Registration opens ${opens}`,
     body: `Come back from ${opens}. It closes ${lastDay(closesOn, lateUntil)}.`,
   }
 }
@@ -121,12 +125,34 @@ export function beforeOpeningNotice(
 export function closedNotice(
   closesOn: string | null,
   lateUntil: string | null,
-  helpEmail: string | null
+  helpEmail: string | null,
+  kind?: string
 ): Notice {
   const help = (helpEmail ?? "").trim()
+  const day = lastDay(closesOn, lateUntil)
+
+  /*
+   * ⚠ AN APPLICATION IS SENT TO THE ADMISSIONS OFFICE, NOT THE REGISTRY, and
+   * there is no late window to mention — B209 §5. "Late registration goes
+   * through the registry" would send an applicant to the wrong desk for a
+   * thing that does not exist on their form.
+   *
+   * The help address drops the same way it does below: a sentence ending
+   * "contact ." is worse than a shorter one, and a school that never filled
+   * the field in is a real state the canvas does not draw.
+   */
+  if (kind === "apply") {
+    return {
+      title: `Applications closed on ${day}`,
+      body:
+        help === ""
+          ? "Contact the admissions office."
+          : `Contact the admissions office — ${help}.`,
+    }
+  }
 
   return {
-    title: `Registration closed on ${lastDay(closesOn, lateUntil)}`,
+    title: `Registration closed on ${day}`,
     body:
       help === ""
         ? "Late registration goes through the registry."
@@ -159,7 +185,8 @@ export function studentFormView(form: PublicForm): StudentFormView {
         ...beforeOpeningNotice(
           form.settings.opensOn,
           form.settings.closesOn,
-          form.settings.lateUntil
+          form.settings.lateUntil,
+          form.kind
         ),
         branded: form.brand !== null,
       }
@@ -188,7 +215,8 @@ export function studentFormView(form: PublicForm): StudentFormView {
         ...closedNotice(
           form.settings.closesOn,
           form.settings.lateUntil,
-          form.brand?.helpEmail ?? null
+          form.brand?.helpEmail ?? null,
+          form.kind
         ),
         branded: form.brand !== null,
       }

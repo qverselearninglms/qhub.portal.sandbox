@@ -6,6 +6,7 @@ import {
   FieldRender,
   type FileUploadHandlers,
 } from "@/modules/registration-form/components/FieldRender"
+import type { ExamReference } from "@/modules/registration-form/components/composite-controls"
 import {
   type ProgrammeFacets,
   isProgrammeField,
@@ -14,7 +15,9 @@ import {
 import {
   type Answer,
   type RenderableField,
+  calendarControl,
   controlKind,
+  isCalendarFed,
 } from "@/modules/registration-form/components/field-renderer"
 
 import {
@@ -361,11 +364,23 @@ export function StudentForm({
       THE FIELD ITSELF IS SKIPPED. Setting the programme makes its own answer
       current by definition, and re-deriving it from `next` would clear a
       choice the student just made if the facets happened to be absent.
+
+      ⚠ EVERY PROGRAMME QUESTION, NOT THE FIRST ONE — B224 ask 5. This was
+      `fields.find(isProgrammeField)`, which was right while an application
+      asked for one programme. It now asks for two: the second choice is a
+      programme picker with the same faculty and programme-type filtering. A
+      `find` would have cleared the first choice's stale answer and left the
+      second choice holding a programme its new faculty does not offer — which
+      the select then draws blank while the stored answer stays put, so the
+      student sees an empty control that is somehow already answered.
     */
     const fields = allFields(steps)
-    const programme = fields.find(isProgrammeField)
 
-    if (programme !== undefined && programme.id !== field) {
+    fields.filter(isProgrammeField).forEach((programme) => {
+      if (programme.id === field) {
+        return
+      }
+
       const after = programmeControl({
         field: programme,
         fields,
@@ -378,7 +393,7 @@ export function StudentForm({
       if (after.stale) {
         next.set(programme.id, "")
       }
-    }
+    })
 
     setAnswers(next)
     keep(next, step)
@@ -835,7 +850,16 @@ export function StudentForm({
             brand={brand}
             onAnswer={answer}
             context={context}
-            fees={fees}
+            /*
+             * NO FEE BOX ON AN APPLY FORM — `feesOn: !apply` (`:370`).
+             *
+             * ⚠ BEHAVIOUR, NOT WORDING. An apply form raises no fees on submit:
+             * the fee, where a school charges one, is paid at the admission
+             * hub's Pay step before the form ever opens. Drawing the box here
+             * would quote an applicant a second charge for something they have
+             * already paid.
+             */
+            fees={form.kind === "apply" ? null : fees}
           />
         ) : (
           <div
@@ -863,7 +887,16 @@ export function StudentForm({
                     short: form.short ?? "",
                     slug,
                   })
-                : null
+                : /*
+                    AND A CALENDAR-FED SELECT IS REWRITTEN THE SAME WAY —
+                    B223 §4. The options are not in the field: they are the
+                    school's semesters, served beside the form, and the option
+                    VALUE is the semester's id because the application stores
+                    the semester rather than its name.
+                  */
+                  isCalendarFed(field)
+                  ? calendarControl(field, form.settings.semesters)
+                  : null
 
               return (
                 <FieldWithRefusal
@@ -885,6 +918,7 @@ export function StudentForm({
                   context={context}
                   optionLabels={drawn?.labels}
                   upload={uploadFor(field)}
+                  examReference={form.examReference}
                   /*
                     Shown whether or not the step has been tried: a refused
                     file and a file still checking are both answers to
@@ -973,7 +1007,7 @@ export function StudentForm({
               fontFamily: "inherit",
             }}
           >
-            {onReview ? SUBMIT_LABEL : "Continue"}
+            {onReview ? submitLabel(form.kind) : "Continue"}
           </button>
         </div>
 
@@ -1014,6 +1048,26 @@ export function StudentForm({
  */
 export const SUBMIT_LABEL = "Submit registration"
 
+/**
+ * An APPLY form's submit label — B209 §1.
+ *
+ * The canvas picks between three (`:375`): "Submit application" when the form
+ * is an apply form, then the register form's two. An apply form never reaches
+ * the other two, because it raises no fees on submit at all — the fee, where a
+ * school charges one, is paid at the admission hub before the form opens.
+ */
+export const APPLY_SUBMIT_LABEL = "Submit application"
+
+/**
+ * The label this form's submit button carries.
+ *
+ * ⚠ THE KIND DECIDES, NOT THE FEE QUOTE. An apply form has no quote to wait
+ * for, so it is the one case the form can answer immediately and correctly.
+ */
+export function submitLabel(kind: string | undefined): string {
+  return kind === "apply" ? APPLY_SUBMIT_LABEL : SUBMIT_LABEL
+}
+
 /** One field with the line that is drawn under it when it is refused. */
 function FieldWithRefusal({
   field,
@@ -1025,6 +1079,7 @@ function FieldWithRefusal({
   optionLabels,
   upload,
   fileSaid,
+  examReference,
 }: {
   field: RenderableField
   answer: Answer
@@ -1035,6 +1090,18 @@ function FieldWithRefusal({
   optionLabels?: Record<string, string> | null
   upload?: FileUploadHandlers | null
   fileSaid?: string
+
+  /*
+   * THE SUBJECTS AND GRADES A RESULTS GRID IS DRAWN FROM, served with the form
+   * and threaded down because `FieldRender` cannot invent them.
+   *
+   * ⚠ WITHOUT IT A GRID DRAWS AN EMPTY SUBJECT PICKER — every row offers
+   * nothing, the applicant cannot answer, and nothing on screen says why. The
+   * grades have a fallback in `composite-controls`; the thirty-six subjects
+   * cannot, because a wrong list is worse than a missing one: the server
+   * measures the answer against its own.
+   */
+  examReference?: ExamReference | null
 }) {
   /*
    * THE FILE'S OWN WORD COMES FIRST, which is the drawn order:
@@ -1059,6 +1126,7 @@ function FieldWithRefusal({
         onAnswer={onAnswer}
         optionLabels={optionLabels}
         upload={upload}
+        examReference={examReference}
       />
       {said === "" ? null : (
         <div style={{ fontSize: 12, color: "var(--neg)", marginTop: 6 }}>

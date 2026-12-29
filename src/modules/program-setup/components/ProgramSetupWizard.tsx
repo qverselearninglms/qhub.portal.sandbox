@@ -325,7 +325,7 @@ export function ProgramSetupWizard() {
           }
           hint={
             structureOptions.length === 0
-              ? "No structure has been created for this institution yet."
+              ? "No structure has been created for this school yet."
               : undefined
           }
           className="sm:col-span-2"
@@ -377,8 +377,7 @@ export function ProgramSetupWizard() {
               </span>
               <span className="block text-xs text-muted-foreground">
                 Most {profile.label.toLowerCase()} programmes do not. Leave this
-                off unless the institution issues GPA-bearing transcripts for
-                it.
+                off unless the school issues GPA-bearing transcripts for it.
               </span>
             </span>
           </label>

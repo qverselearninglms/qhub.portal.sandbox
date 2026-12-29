@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { FieldRender } from "@/modules/registration-form/components/FieldRender"
 import type { RenderableField } from "@/modules/registration-form/components/field-renderer"
-import { StudentForm } from "@/modules/registration-form/public/StudentForm"
+import {
+  StudentForm,
+  submitLabel,
+} from "@/modules/registration-form/public/StudentForm"
 import type { ProgressStore } from "@/modules/registration-form/public/saved-progress"
 import { progressKey } from "@/modules/registration-form/public/saved-progress"
 import type {
@@ -1064,6 +1067,96 @@ describe("the programme question, as a student meets it", () => {
 
     expect(offered("Programme")).toHaveLength(3)
   })
+
+  /**
+   * THE SECOND CHOICE IS CLEARED TOO — B224 ask 5.
+   *
+   * ===================================================================
+   * THE DEFECT THIS CASE EXISTS FOR
+   * ===================================================================
+   * The handler asked `fields.find(isProgrammeField)` — the FIRST programme
+   * question and no other. That was right while an application had one. B224
+   * ask 5 makes the second choice a programme picker with the same filtering,
+   * so a faculty change now invalidates two answers and the handler cleared
+   * one.
+   *
+   * ⚠ WHY THE STORE AND NOT THE DOM. Render blanks a stale select whether or
+   * not the handler cleared it, so an on-screen assertion passes with the
+   * `find` still in place. The stored answer is the thing only the handler
+   * writes — and it is what a resumed draft is rebuilt from and what submit
+   * sends, so a stale name surviving there is a programme the applicant never
+   * chose being submitted under a faculty that does not offer it.
+   */
+  it("clears every programme answer the new faculty no longer offers", () => {
+    const store = memory()
+
+    const SECOND = field({
+      id: 32,
+      type: "programme",
+      label: "Second choice programme",
+      required: false,
+      options: [
+        "B.Sc. Microbiology",
+        "B.Sc. Computer Science",
+        "Certificate in Education",
+      ],
+    })
+
+    mount(
+      {
+        programmeFacets: FACETS,
+        steps: [
+          {
+            id: 1,
+            position: 1,
+            title: "Course of study",
+            description: null,
+            fields: [FACULTY],
+          },
+          {
+            id: 2,
+            position: 2,
+            title: "Programme",
+            description: null,
+            fields: [PROGRAMME, SECOND],
+          },
+        ],
+      },
+      store
+    )
+
+    choose("Faculty", "Science")
+    click("Continue")
+    choose("Programme", "B.Sc. Microbiology")
+    choose("Second choice programme", "B.Sc. Computer Science")
+
+    act(() => {
+      vi.advanceTimersByTime(500)
+    })
+
+    const kept = store.getItem(progressKey("kasu"))
+
+    expect(kept, "a vacuous pass if neither answer was stored").toContain(
+      "B.Sc. Microbiology"
+    )
+    expect(kept).toContain("B.Sc. Computer Science")
+
+    /* Back to faculty, where BOTH programme questions are unmounted. */
+    click("Back")
+    choose("Faculty", "Education")
+
+    act(() => {
+      vi.advanceTimersByTime(500)
+    })
+
+    const after = store.getItem(progressKey("kasu"))
+
+    expect(after).not.toContain("B.Sc. Microbiology")
+    expect(
+      after,
+      "the second choice is the one a `find` leaves behind"
+    ).not.toContain("B.Sc. Computer Science")
+  })
 })
 
 /**
@@ -1657,5 +1750,176 @@ describe("submitting a form with files", () => {
 
     expect(sent).toHaveLength(1)
     expect(sent[0].files.size).toBe(0)
+  })
+})
+
+/**
+ * B209 §5 · A RESULTS GRID DRAWS ITS SUBJECTS.
+ *
+ * ⚠ THIS IS THE TEST THAT WOULD HAVE CAUGHT THE THREAD BEING MISSING. The grid
+ * renders either way; what breaks without `examReference` is only the contents
+ * of its subject pickers, so a form with a grid on it looks finished, shows
+ * thirty-six empty dropdowns, and refuses every answer with nothing on screen
+ * saying why. Nothing about that state throws, and no type complains — the
+ * prop is optional, because a response cached from before the deploy is real.
+ *
+ * So the assertion is on the OPTIONS, not on the grid being drawn.
+ */
+describe("B209 · the subjects a results grid offers", () => {
+  const GRID = field({
+    id: 30,
+    type: "results",
+    label: "O-level results",
+    exams: ["WAEC (WASSCE)"],
+    sittings: 1,
+    credit: "C6",
+    minCredits: 5,
+    mustSubjects: [],
+  })
+
+  const withGrid = (
+    reference: PublicFormOpen["examReference"]
+  ): Partial<PublicFormOpen> => ({
+    examReference: reference,
+    steps: [
+      {
+        id: 1,
+        position: 1,
+        title: "Results",
+        description: null,
+        fields: [GRID],
+      },
+    ],
+  })
+
+  const subjectPickers = () =>
+    [...host.querySelectorAll("select")].filter((each) =>
+      [...each.options].some((option) => option.value === "Mathematics")
+    )
+
+  it("offers the served subjects in every row", () => {
+    mount(
+      withGrid({
+        subjects: ["English Language", "Mathematics", "Biology"],
+        grades: ["A1", "B2", "C6", "F9"],
+      })
+    )
+
+    const pickers = subjectPickers()
+
+    expect(pickers.length).toBeGreaterThan(0)
+    expect([...pickers[0].options].map((option) => option.value)).toContain(
+      "Biology"
+    )
+  })
+
+  /**
+   * THE FAILURE THE THREAD PREVENTS, asserted directly: served nothing, the
+   * grid offers no subject at all. A grid in this state cannot be answered.
+   */
+  it("offers nothing when the lists were not served", () => {
+    mount(withGrid(null))
+
+    expect(subjectPickers()).toHaveLength(0)
+  })
+
+  /**
+   * THE GRADES FALL BACK and the subjects do not — the asymmetry is the whole
+   * design. Nine ranked grades are stable, so a missing strip would stop the
+   * grid dead for no reason; thirty-six subjects are not, and a stale copy
+   * would offer one the server does not hold.
+   */
+  it("still offers grades when none were served", () => {
+    mount(withGrid({ subjects: ["Mathematics"], grades: [] }))
+
+    const grades = [...host.querySelectorAll("select")].filter((each) =>
+      [...each.options].some((option) => option.value === "A1")
+    )
+
+    expect(grades.length).toBeGreaterThan(0)
+  })
+})
+
+/**
+ * B209 §1 · WHAT AN APPLY FORM DOES DIFFERENTLY.
+ *
+ * ⚠ THE TWO DIFFER IN BEHAVIOUR, NOT ONLY IN WORDING, which is why the fee
+ * case is here and not left to a copy test. An apply form raises no fees on
+ * submit — the fee, where a school charges one, is paid at the admission hub's
+ * Pay step before the form ever opens — so drawing the box would quote an
+ * applicant a second charge for something they have already paid.
+ */
+describe("B209 · an apply form against a register form", () => {
+  const FEES = <div data-testid="fees">Fees due now: ₦25,000</div>
+
+  const mountWithFees = (kind: string | undefined) => {
+    act(() => {
+      root.render(
+        <StudentForm
+          form={form({ kind })}
+          slug="kasu"
+          onSubmit={() => undefined}
+          store={memory()}
+          now={AT}
+          fees={FEES}
+        />
+      )
+    })
+  }
+
+  /*
+   * THE REQUIRED FIELDS MUST BE ANSWERED TO REACH REVIEW, and that is the
+   * whole reason this helper exists rather than two bare Continue clicks.
+   *
+   * ⚠ WITHOUT THE ANSWERS THE FORM NEVER LEAVES STEP 1, so "no fee box" would
+   * be true on BOTH kinds and the apply case would pass for a reason that has
+   * nothing to do with the kind. The register cases below are the positive
+   * control that catches exactly that.
+   */
+  const toReview = () => {
+    type("Matric number", "KASU/2026/10234")
+    click("Continue")
+    type("Surname", "Okafor")
+    click("Continue")
+  }
+
+  it("says 'Submit application' on an apply form", () => {
+    expect(submitLabel("apply")).toBe("Submit application")
+  })
+
+  it("says 'Submit registration' on a register form", () => {
+    expect(submitLabel("register")).toBe("Submit registration")
+  })
+
+  /**
+   * A FORM SERVED NO KIND IS A REGISTRATION FORM — what every row in
+   * production carries, and what a cached response from before the deploy
+   * means. Falling back the other way would drop the fee box from forms that
+   * charge one.
+   */
+  it("treats a kindless form as a registration form", () => {
+    expect(submitLabel(undefined)).toBe("Submit registration")
+  })
+
+  it("draws no fee box on an apply form", () => {
+    mountWithFees("apply")
+    toReview()
+
+    expect(host.querySelector('[data-testid="fees"]')).toBeNull()
+  })
+
+  it("draws the fee box on a register form", () => {
+    mountWithFees("register")
+    toReview()
+
+    expect(host.querySelector('[data-testid="fees"]')).not.toBeNull()
+  })
+
+  /** The same fallback, asserted where it actually matters. */
+  it("draws the fee box on a form served no kind", () => {
+    mountWithFees(undefined)
+    toReview()
+
+    expect(host.querySelector('[data-testid="fees"]')).not.toBeNull()
   })
 })

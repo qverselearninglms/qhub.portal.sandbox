@@ -468,6 +468,15 @@ export default function PortalPage() {
    * access card's read and its toggle.
    */
   const mayManageFeatures = perms.includes("features.manage")
+
+  /*
+    B219 §32's read is `settings.manage` server-side, the same permission the
+    integrations read already refuses without. Gated on the PERMISSION and not
+    on the role, because that is what the server actually checks — a role gate
+    would ask on behalf of a reader the server then refuses, or withhold from
+    one it would have answered.
+  */
+  const mayManageSettings = perms.includes("settings.manage")
   /**
    * Invite, Resend, Revoke and "Invite again" on Lecturers — all four are
    * LecturerInvitationController's, and it gates all of them on this one.
@@ -1807,13 +1816,30 @@ export default function PortalPage() {
    * two-verb control is struck: the endpoint is unchanged, but what it means
    * and what the control above it says are not.
    *
-   * The answer is not read: the receipt quotes the row's own reference and
-   * fee name, which the card already holds.
+   * THE ANSWER IS READ FOR ONE THING ONLY — B222 §6's false case. The receipt
+   * still quotes the row's own reference and fee name, which the card already
+   * holds; what the answer supplies is whether the fee actually reopened and,
+   * where it did not, which status the invoice kept.
    */
   const refundHeld = useMutation({
     mutationFn: (row: HeldRow) => heldPaymentsApi.refund(row.paymentId),
-    onSuccess: (_answer, row) =>
-      setBell((n) => [{ text: refundedNotice(row), when: "Just now" }, ...n]),
+    /*
+      B222 §6 — THE ANSWER IS READ NOW. It was discarded as `_answer`, which is
+      why the bell said "the fee is open again" on a PAID, CANCELLED or WAIVED
+      invoice where nothing was opened. Both operands were already on the wire
+      and already typed; nothing new is served for this.
+    */
+    onSuccess: (answer, row) =>
+      setBell((n) => [
+        {
+          text: refundedNotice(row, {
+            feeReopened: answer.feeReopened,
+            invoiceStatus: answer.invoice.status,
+          }),
+          when: "Just now",
+        },
+        ...n,
+      ]),
     onError: (e) =>
       setBell(withServerReason(e, "That refund could not be recorded.")),
     onSettled: (_answer, _error, row) => {
@@ -2142,6 +2168,27 @@ export default function PortalPage() {
   })
 
   /**
+   * §32's primary contact — the school's own administrator, by name and work
+   * email.
+   *
+   * GATED ON `settings.manage`, not merely on the screen. The Settings view
+   * opens for six roles in the admin shell, and this read is the one that
+   * carries a named staff member's work email, so the server refuses it
+   * without that permission — asking unconditionally would 403 for the roles
+   * that lack it on every open. The row simply reads "not recorded" for a
+   * reader who cannot see it, which is the same thing it reads for a school
+   * that has none.
+   *
+   * ITS OWN EXPRESSION rather than the literal the calendar and integrations
+   * reads share, which Settings.test.ts pins at exactly two — and which would
+   * be the wrong gate here anyway.
+   */
+  const primaryContactQuery = useQuery({
+    ...portalSettingsQueryOptions.primaryContact(),
+    enabled: role !== null && settingsOpen && mayManageSettings,
+  })
+
+  /**
    * The institution's own feature catalogue, for B176 §3's Feature access
    * card.
    *
@@ -2414,7 +2461,7 @@ export default function PortalPage() {
                   { label: "Engagement", ...ENGAGEMENT_TILE },
                 ]
           }
-          chartTitle={admin ? "Institution activity" : "My courses — activity"}
+          chartTitle={admin ? "School activity" : "My courses — activity"}
           // No measured series exists on either side yet, so neither draws
           // one. Bundle 34: real sign-ins and activity events when wired.
           chartSeed={null}
@@ -2757,6 +2804,7 @@ export default function PortalPage() {
            checks the console drawer's Integrations card reads (Q26). */
         <Settings
           tenant={tenant}
+          primaryContact={primaryContactQuery.data}
           levels={settingsLevels(levelsQuery.data?.data)}
           calendar={calendarQuery.data}
           checks={integrationsQuery.data}

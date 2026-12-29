@@ -322,7 +322,7 @@ export function UploadMedia({
             }}
           >
             {isAdmin
-              ? "Uploaded under the institution — pick the course; targeting follows its level."
+              ? "Uploaded under the school — pick the course; targeting follows its level."
               : "Credited to you · only your own courses can carry it."}
           </div>
 

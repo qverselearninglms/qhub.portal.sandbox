@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import {
   ACCOMMODATION,
   INSTALLMENTS,
+  BUILT_APPLICATION_FORM,
   MESSAGING,
   PAYMENTS,
   visibleNav,
@@ -168,7 +169,7 @@ describe("the card the Accommodation route answers with", () => {
 
   it("says the drawn sentence, word for word (IP:1504)", () => {
     expect(notice?.body).toBe(
-      "Qverse switches modules on when your institution asks for them. " +
+      "Qverse switches modules on when your school asks for them. " +
         "Raise a support ticket naming “Accommodation & hostels” — halls, " +
         "applications and allocation appear here as soon as it's on."
     )
@@ -191,7 +192,7 @@ describe("the card the Instalments route answers with", () => {
       "Instalment plans aren't enabled for University of Lagos"
     )
     expect(notice?.body).toBe(
-      "Qverse switches them on with Fee payments when your institution " +
+      "Qverse switches them on with Fee payments when your school " +
         "asks. Raise a support ticket naming “Installment plans”."
     )
   })
@@ -221,6 +222,7 @@ function withBuilt(...keys: ModuleFlagKey[]): ModuleSurfaceMap {
     installments: keys.includes(INSTALLMENTS),
     accommodation: keys.includes(ACCOMMODATION),
     messaging: keys.includes(MESSAGING),
+    built_application_form: keys.includes(BUILT_APPLICATION_FORM),
   }
 }
 

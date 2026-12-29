@@ -4,6 +4,7 @@ import type { RegistrationDraft, RegistrationStep } from "../types"
 
 import { FIELD_TYPE_LABELS } from "./field-palette"
 import { lockedFieldName } from "./locked-fields"
+import { BEFORE_PUBLISHING } from "./publish-tab"
 
 /**
  * WHAT THE BUILDER SAYS WHEN A CHANGE DOES NOT SAVE — B110.
@@ -267,6 +268,34 @@ export function refusalSentence(
         return label === ""
           ? null
           : `${label} is required on every form, so it can't be removed.`
+      }
+
+      /*
+       * B219 §28 — THE PUBLISH REFUSAL, which until now landed on the
+       * module's generic line because `PublishTab` never read the code.
+       *
+       * THE COUNT COMES OFF THE ENVELOPE. `RegistrationFormPublisher` throws
+       * with the blocking checklist attached (`['blocks' => …]`), so {n} is
+       * the length of that array and not a number this side recomputes from
+       * its own copy of the checklist — two counts of one thing is how the
+       * toast comes to disagree with the list the reader is looking at.
+       *
+       * "Before publishing" IS THE DRAWN HEADING, already exported as
+       * `BEFORE_PUBLISHING`, so the sentence points at a section the reader
+       * can actually see rather than naming the items again.
+       *
+       * NULL WITHOUT A USABLE COUNT, which falls to the generic line. A
+       * sentence reading "Fix the 0 items" would be worse than the fallback:
+       * it would tell somebody to fix nothing while refusing their publish.
+       */
+      case "PUBLISH_BLOCKED": {
+        const blocks = context.blocks
+
+        if (!Array.isArray(blocks) || blocks.length === 0) return null
+
+        return `This form can't be published yet. Fix the ${blocks.length} ${
+          blocks.length === 1 ? "item" : "items"
+        } under ${BEFORE_PUBLISHING}.`
       }
 
       case "PINNED_OPTIONS_NOT_EDITABLE":

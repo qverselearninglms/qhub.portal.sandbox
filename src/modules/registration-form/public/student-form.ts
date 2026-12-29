@@ -6,6 +6,10 @@ import {
   visibleFields,
 } from "../components/field-renderer"
 import {
+  isFirstChoiceProgramme,
+  isSecondChoiceProgramme,
+} from "../components/programme-control"
+import {
   type AnswerRefusal,
   type CheckContext,
   checkAnswer,
@@ -194,7 +198,80 @@ export function stepRefusals(
     }
   }
 
+  secondChoiceRefusals(steps, checkable, answers, refusals)
+
   return refusals
+}
+
+/**
+ * B224 ask 5 — "Refused when it equals the first choice."
+ *
+ * ⚠ RAISED HERE AND NOT IN `checkAnswer`, which is the one rule in this module
+ * that is about two answers rather than one. `checkAnswer` is handed a field
+ * and its own value; it has no way to know what the first choice says, and
+ * giving it one would mean every per-field rule could silently start depending
+ * on every other answer.
+ *
+ * THE FIRST CHOICE IS SOUGHT ACROSS EVERY STEP, not only this one. The seed
+ * puts both programme questions on "Programme choice" together, but a registrar
+ * may move either, and a refusal that quietly stopped applying because someone
+ * dragged a question to another step is the kind of rule that is worse than
+ * none.
+ *
+ * ⚠ AND ONLY A REFUSAL ON THE SECOND CHOICE, never on the first. Both hold the
+ * same name, so "they are equal" is symmetric and the code would fit either —
+ * but the ruling's sentence is "Choose a different programme from your first
+ * choice", which is an instruction to the person who answered the second one.
+ * Refusing the first choice as well would tell an applicant to change the
+ * answer the sentence tells them to keep.
+ *
+ * AN UNANSWERED SECOND CHOICE IS NOT A MATCH. It is optional (B224 ask 5:
+ * "type `programme`, optional"), and an empty answer equals an empty first
+ * choice trivially — which would refuse every applicant who has answered
+ * neither question yet.
+ */
+function secondChoiceRefusals(
+  steps: PublicStep[],
+  checkable: RenderableField[],
+  answers: Map<number, Answer>,
+  refusals: Map<number, AnswerRefusal>
+): void {
+  const first = steps
+    .flatMap((each) => each.fields)
+    .find(isFirstChoiceProgramme)
+
+  if (first === undefined) {
+    return
+  }
+
+  const held = answers.get(first.id)
+  const chosen = typeof held === "string" ? held.trim() : ""
+
+  if (chosen === "") {
+    return
+  }
+
+  for (const field of checkable) {
+    if (!isSecondChoiceProgramme(field)) {
+      continue
+    }
+
+    const second = answers.get(field.id)
+    const value = typeof second === "string" ? second.trim() : ""
+
+    /*
+     * THE FIELD'S OWN REFUSAL WINS. An unanswered required picker is REQUIRED
+     * before it is anything else, and overwriting that with this sentence
+     * would tell the applicant to change an answer they have not given.
+     */
+    if (value === "" || refusals.has(field.id)) {
+      continue
+    }
+
+    if (value === chosen) {
+      refusals.set(field.id, { code: "SECOND_CHOICE_SAME_AS_FIRST" })
+    }
+  }
 }
 
 /**

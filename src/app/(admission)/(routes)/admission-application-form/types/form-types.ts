@@ -384,6 +384,36 @@ export function sentenceList(items: readonly string[]): string {
   return items.slice(0, -1).join(", ") + " and " + items[items.length - 1]!
 }
 
+/**
+ * B219 §25 ask 5c's foot line: "Check the {n} answers marked in red."
+ *
+ * ONE STEP'S ERRORS, NOT THE FORM'S. The sentence says "marked in red", which
+ * is a claim about what the applicant can SEE — and they can only see this
+ * step. Counting the whole form would send somebody hunting a red border three
+ * steps back that is not on their screen.
+ *
+ * NULL WHEN THERE IS NOTHING TO CHECK, rather than a zero sentence: the line
+ * exists to point at marks, and "Check the 0 answers marked in red" is the
+ * classic empty-count bug.
+ *
+ * THE COUNT IS OF FIELDS, so it agrees with the borders. `errors` can carry
+ * nested keys for array fields, and the step's own field list is what decides
+ * what belongs to this step — the same list `firstStepWithError` uses, so the
+ * two cannot disagree about which step a failure is on.
+ */
+export function answersMarkedInRed(
+  step: FormStep,
+  failedFields: ReadonlySet<string>
+): string | null {
+  const n = (STEP_FIELDS[step] ?? []).filter((field) =>
+    failedFields.has(field)
+  ).length
+
+  if (n === 0) return null
+
+  return `Check the ${n} ${n === 1 ? "answer" : "answers"} marked in red.`
+}
+
 export function firstStepWithError(
   failedFields: ReadonlySet<string>,
   activeSteps: readonly FormStep[]

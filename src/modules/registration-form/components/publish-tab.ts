@@ -149,6 +149,19 @@ function textOf(value: unknown): string {
 }
 
 /**
+ * A count the server sent as a number, for a sentence that prints it.
+ *
+ * SEPARATE FROM `textOf` BECAUSE THE TYPES DIFFER: these contexts carry
+ * `min`/`max` as JSON numbers, and `textOf` is a string guard that would
+ * return "" for every one of them.
+ */
+function countOf(value: unknown): string {
+  return typeof value === "number" && Number.isFinite(value)
+    ? String(value)
+    : "?"
+}
+
+/**
  * One entry's sentence, or null when none is drawn for its code.
  *
  * `short` COMES FROM THE DRAFT and not from the entry, except for `NO_LOGO`,
@@ -224,6 +237,44 @@ function sentenceFor(
     case "FIELD_HAS_NO_QUESTION":
       return "A field has no question text."
 
+    /*
+     * ===================================================================
+     * B209'S FOUR GROUP AND GRID BLOCKS — DRAWN SINCE THE TYPES SHIPPED,
+     * UNDRAWN HERE UNTIL NOW
+     * ===================================================================
+     * All four were already emitted by the server and had no arm, which this
+     * card renders as NOTHING: four ways to meet a publish button that is
+     * disabled above an empty checklist, with no sentence saying why. Found
+     * by `EveryChecklistCodeHasADrawnSentenceTest`, which exists for exactly
+     * this and had never been run under a filter that included it.
+     *
+     * EACH SENTENCE IS LIFTED from the canvas as the server's own constant
+     * docblocks record it, byte for byte — the curly quotes, the em dash and
+     * the terminal full stop included.
+     *
+     * THE GROUP'S NAME, NOT THE SUB-QUESTION'S, in the dropdown one. That is
+     * the server's deliberate choice and the reason it is its own code rather
+     * than the generic two-options block: the registrar is looking at the
+     * group's card, and `subFieldId` rides along for a caller that wants to
+     * jump to the row, not for the sentence.
+     */
+    case "GROUP_ASKS_NOTHING":
+      return `${quoted(context.label)} has no questions inside it — add at least one.`
+
+    case "GROUP_DROPDOWN_NEEDS_TWO_OPTIONS":
+      return `A dropdown inside ${quoted(context.label)} needs at least two options.`
+
+    case "GROUP_MINIMUM_ABOVE_MAXIMUM":
+      /* ⚠ THE TWO BOUNDS ARE PRINTED, so they take `countOf` rather than
+         `textOf`: the server sends them as JSON numbers, and `textOf` would
+         return "" for every one of them — a sentence reading "asks for at
+         least  but allows at most ", which is worse than silence because it
+         looks like a rendering bug rather than a form problem. */
+      return `${quoted(context.label)} asks for at least ${countOf(context.min)} but allows at most ${countOf(context.max)}.`
+
+    case "RESULTS_HAS_NO_EXAM":
+      return `${quoted(context.label)} has no exam to choose — tick at least one.`
+
     case "CONDITION_SOURCE_DELETED":
       return `${quoted(context.label)} depends on a field that was deleted.`
 
@@ -249,6 +300,22 @@ function sentenceFor(
          The server sends no context: the drawn sentence's only operand is the
          short name, which this function already holds. */
       return `${short}'s fee contract isn't published — students would see the standard fees. Publish it in Fees & contract.`
+
+    /*
+     * B224 ask 4.2's own sentence, lifted not composed.
+     *
+     * ⚠ IT MATCHES THE CONTROL'S PROMPT ON PURPOSE. Settings › Session draws
+     * "Choose a session" while none is set, so a registrar who reads this
+     * block can see which control it is about; a sentence that named the
+     * setting differently would send them looking for it.
+     *
+     * ONLY AN APPLICATION CAN EMIT IT. The server gates on the form's kind,
+     * because `admission_applications.session_id` is the column it protects —
+     * a registration form with no resolvable session degrades to an empty
+     * start-term list instead, which B223 §4 already treats as honest.
+     */
+    case "SESSION_NOT_CHOSEN":
+      return "Choose the session this form is for."
 
     case "CLOSES_BEFORE_IT_OPENS":
       /* The canvas composes this one from the Settings control's own error

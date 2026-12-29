@@ -10,7 +10,7 @@ export default function ProgramSetupPage() {
           Programme setup
         </h1>
         <p className="text-sm text-muted-foreground">
-          Configure a programme for this institution.
+          Configure a programme for this school.
         </p>
       </div>
 

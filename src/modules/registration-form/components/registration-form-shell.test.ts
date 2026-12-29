@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  FORM_KIND_TABS,
   REGISTRATION_LOADING,
   REGISTRATION_TABS,
   registrationDisplayUrl,
   registrationHeadLine,
+  kindTabIsOn,
   registrationPublishLabel,
+  switchingToKind,
   registrationStatusChip,
   registrationTabs,
 } from "./registration-form-shell"
@@ -310,5 +313,63 @@ describe("the loading line", () => {
     expect(REGISTRATION_LOADING).toBe("Loading…")
     expect(REGISTRATION_LOADING).not.toContain("...")
     expect(REGISTRATION_LOADING).toHaveLength(8)
+  })
+})
+
+/**
+ * B209 §5 · THE TWO-FORM SWITCHER.
+ *
+ * ⚠ THE RESET IS THE PART WITH A BUG IN IT IF IT IS WRONG. Both forms' steps
+ * and fields come from the same table, so a step id from the registration form
+ * can genuinely exist on the application — carrying one across would highlight
+ * a row the registrar never chose, and on a real pair of forms it would look
+ * like the console had picked something at random.
+ */
+describe("B209 · switching between the two forms", () => {
+  it("offers the two forms, registration first", () => {
+    expect(FORM_KIND_TABS.map((each) => each.kind)).toEqual([
+      "register",
+      "apply",
+    ])
+  })
+
+  /** Each says who it is for — a registrar meeting the second one needs it. */
+  it("says who each form is for", () => {
+    expect(FORM_KIND_TABS[0]).toEqual({
+      kind: "register",
+      label: "Registration form",
+      sub: "Admitted students register for the session",
+    })
+
+    expect(FORM_KIND_TABS[1]).toEqual({
+      kind: "apply",
+      label: "Admission application",
+      sub: "Applicants apply for a place",
+    })
+  })
+
+  it("clears the selected step and field", () => {
+    expect(switchingToKind("apply")).toEqual({
+      kind: "apply",
+      tab: "build",
+      stepId: null,
+      fieldId: null,
+    })
+  })
+
+  /**
+   * AND GOES BACK TO BUILD. Preview and Publish are about the form you were
+   * looking at; landing on Publish for a form you have not seen invites
+   * publishing it.
+   */
+  it("returns to the Build tab whichever way you switch", () => {
+    expect(switchingToKind("register").tab).toBe("build")
+    expect(switchingToKind("apply").tab).toBe("build")
+  })
+
+  it("marks the showing tab and only that one", () => {
+    expect(kindTabIsOn(FORM_KIND_TABS[0], "register")).toBe(true)
+    expect(kindTabIsOn(FORM_KIND_TABS[1], "register")).toBe(false)
+    expect(kindTabIsOn(FORM_KIND_TABS[1], "apply")).toBe(true)
   })
 })

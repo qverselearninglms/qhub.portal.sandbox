@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import {
   ACCOMMODATION,
   INSTALLMENTS,
+  BUILT_APPLICATION_FORM,
   MESSAGING,
   MODULE_SURFACE_BUILT,
   PORTAL_SURFACE_BUILT,
@@ -35,7 +36,23 @@ import { FEATURE_REGISTRY } from "@/config/featureRegistry"
  *     a nav pill onto an empty frame.
  */
 
-const ALL: ModuleFlagKey[] = [PAYMENTS, INSTALLMENTS, ACCOMMODATION, MESSAGING]
+/**
+ * Every key the gate knows, which the case below asserts both surface maps
+ * cover exactly.
+ *
+ * ⚠ ADDING A KEY TO THE UNION REDDENS THAT CASE UNTIL IT IS ADDED HERE TOO,
+ * and that is the point: the maps are what decide whether a nav pill opens an
+ * empty frame, so a key that reaches the union without reaching them would
+ * otherwise go unnoticed. `built_application_form` is the fifth (B209 §5
+ * stage 5) and the first whose two surfaces disagree.
+ */
+const ALL: ModuleFlagKey[] = [
+  PAYMENTS,
+  INSTALLMENTS,
+  ACCOMMODATION,
+  MESSAGING,
+  BUILT_APPLICATION_FORM,
+]
 
 /**
  * A surface map of this test's own, handed to the predicate that needs one.
@@ -51,6 +68,7 @@ function withBuilt(...keys: ModuleFlagKey[]): ModuleSurfaceMap {
     installments: keys.includes(INSTALLMENTS),
     accommodation: keys.includes(ACCOMMODATION),
     messaging: keys.includes(MESSAGING),
+    built_application_form: keys.includes(BUILT_APPLICATION_FORM),
   }
 }
 

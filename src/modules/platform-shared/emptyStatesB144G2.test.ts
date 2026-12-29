@@ -93,21 +93,24 @@ describe("§G2 · the dashboard's four", () => {
   })
 
   /**
-   * AND ONE THING §G2 DID NOT RULE, recorded rather than changed.
+   * ONE WORDING FOR ONE STATE — B219 §33.
    *
-   * `MetricChart.tsx` carries a LONGER variant of the same state — "No
-   * captures yet — the collector runs every fifteen minutes." §G2 names the
-   * dashboard's four strings and not this one, so two wordings now ship for
-   * one state. Shortening it would be authoring copy; this asserts the
-   * divergence exists so it is raised rather than discovered.
+   * `MetricChart.tsx` used to carry a longer variant: "No captures yet — the
+   * collector runs every fifteen minutes." §G2 named the dashboard's four
+   * strings and not this one, so this test ASSERTED THE DIVERGENCE rather
+   * than fixing it — shortening it then would have been authoring copy.
+   *
+   * §33 rules it: both places use §G2's dashboard wording. So the assertion
+   * inverts. It now holds the single wording AND refuses the old sentence,
+   * because an assertion that only checked the short string would still pass
+   * on a file carrying both.
    */
-  it("records the second, unruled wording of the same state", () => {
+  it("uses §G2's dashboard wording and not the longer variant", () => {
     const code = source(
       "src/modules/platform-observability/components/MetricChart.tsx"
     )
 
-    expect(code).toContain(
-      "No captures yet — the collector runs every fifteen minutes."
-    )
+    expect(code).toContain("No captures yet.")
+    expect(code).not.toContain("the collector runs every fifteen minutes")
   })
 })

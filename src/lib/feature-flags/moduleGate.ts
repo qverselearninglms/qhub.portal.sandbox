@@ -42,6 +42,7 @@ export type ModuleFlagKey =
   | "installments"
   | "accommodation"
   | "messaging"
+  | "built_application_form"
 
 export const PAYMENTS: ModuleFlagKey = "payments"
 export const INSTALLMENTS: ModuleFlagKey = "installments"
@@ -58,6 +59,24 @@ export const ACCOMMODATION: ModuleFlagKey = "accommodation"
  * that only a QHub operator may raise it.
  */
 export const MESSAGING: ModuleFlagKey = "messaging"
+
+/**
+ * WHICH APPLICATION FORM THIS SCHOOL'S APPLICANTS FILL — B209 §5 stage 5.
+ *
+ * The fifth key, and the only one that gates a MIGRATION rather than a module:
+ * on, the hub sends an applicant to the registrar's built application at
+ * `/admission/apply`; off, to the hand-built steps at
+ * `/admission-application-form` that stage 5 deletes once the last school has
+ * moved.
+ *
+ * ⚠ IT READS "off" EVERYWHERE TODAY, AND THAT IS THE BUILT STATE. The API
+ * marks the key `student`-PENDING, so `FeatureSurfaces::released()` is false
+ * and the switch cannot be raised at either console (409) while stage 4's
+ * server write is missing. A switched-over applicant would otherwise reach a
+ * form that renders and refuses to submit. The read is wired now so that
+ * landing the write is one surface edit rather than a second migration.
+ */
+export const BUILT_APPLICATION_FORM: ModuleFlagKey = "built_application_form"
 
 /**
  * What is known about one module.
@@ -201,6 +220,9 @@ export const PORTAL_SURFACE_BUILT: ModuleSurfaceMap = Object.freeze({
   // this says "built" while most of what `Messaging Staff.dc.html` draws is
   // still unlifted.
   messaging: true,
+  // The registrar's builder opens either of a school's two forms (B209 §5
+  // stage 2), so the console half of the switch-over is built.
+  built_application_form: true,
 })
 
 /** The student app's built surfaces. */
@@ -210,6 +232,16 @@ export const STUDENT_SURFACE_BUILT: ModuleSurfaceMap = Object.freeze({
   accommodation: true,
   // Same as the portal's: the student Messages card ships and is wired.
   messaging: true,
+  /*
+   * ⚠ FALSE, AND IT IS THE READ THAT IS BUILT, NOT THE WRITE. An applicant
+   * can be served the school's published application (B209 §5 stage 4) and
+   * cannot submit it: `registration_form_fields` has no key column, so only
+   * the thirteen locked keys identify a question, and every NOT NULL column on
+   * `admission_applications` answered by a non-locked field has no handle to
+   * write through. Six rulings are out. The API agrees — it marks this key
+   * `student`-PENDING, which refuses the raise at both consoles.
+   */
+  built_application_form: false,
 })
 
 /**

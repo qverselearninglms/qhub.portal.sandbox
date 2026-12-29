@@ -2,9 +2,8 @@
 
 import { useFormContext, type FieldError } from "react-hook-form"
 import { Label } from "@/components/ui/label"
-import { Switch } from "@/components/ui/switch"
 import { cn } from "@/lib/utils"
-import { Upload, X, FileIcon } from "lucide-react"
+import { Upload, FileIcon } from "lucide-react"
 import type { FormDefaultValues } from "../types/form-types"
 import "./admission-field-tokens.css"
 
@@ -51,6 +50,22 @@ const CONTROL = {
   color: "var(--txt)",
   fontFamily: "inherit",
 } as const
+
+/**
+ * The same control with B219 §25 ask 5c's border.
+ *
+ * THE MESSAGE WAS ALREADY DRAWN IN `--neg` AND THE BORDER WAS NOT, which is
+ * the half that matters on a long step: a sentence under one field among
+ * twelve is easy to scroll past, and the border is what makes the field itself
+ * findable. §25 draws both.
+ *
+ * A FUNCTION OF THE FLAG RATHER THAN A SECOND CONSTANT, so a change to the
+ * control's padding or radius cannot drift between the two states — which is
+ * exactly how an invalid field ends up a pixel taller than its neighbours.
+ */
+function control(invalid: boolean) {
+  return invalid ? { ...CONTROL, border: "1px solid var(--neg)" } : CONTROL
+}
 
 /**
  * The label row, the help line and the error line — FieldRender.tsx:359-397
@@ -170,7 +185,7 @@ export function FormInput({
         placeholder={placeholder}
         disabled={disabled}
         aria-invalid={!!error}
-        style={CONTROL}
+        style={control(!!error)}
         {...register(name)}
       />
     </FieldShell>
@@ -237,7 +252,7 @@ export function FormSelect({
         }
         disabled={disabled}
         aria-invalid={!!error}
-        style={CONTROL}
+        style={control(!!error)}
       >
         <option value="">{placeholder}</option>
         {options.map((opt) => (
@@ -394,13 +409,30 @@ export function FormSwitch({
   const { setValue, watch } = useFormContext<FormDefaultValues>()
   const value = watch(name) as boolean
 
+  /*
+   * B219 §25 ask 5a: "Yes/no is two chips, not a switch. Drop FormSwitch from
+   * the four steps."
+   *
+   * THE COMPONENT KEEPS ITS NAME AND ITS FOUR CALL SITES. Renaming it would
+   * touch four steps for nothing; what §25 drops is the SWITCH, and the name
+   * describes the question rather than the control.
+   *
+   * WHY A SWITCH WAS WRONG HERE: a switch reads as a setting that is on or
+   * off, and its unset state is indistinguishable from "no". These are
+   * questions — "do you have a sponsor?" — where not having answered and
+   * having answered no are different facts, and the applicant must be able to
+   * see which one they are looking at. Two chips show the answer; a switch
+   * shows a position.
+   *
+   * SO `undefined` DRAWS NEITHER CHIP SELECTED, rather than falling back to
+   * false the way `checked={value ?? false}` did.
+   */
+  function choose(next: boolean) {
+    setValue(name, next as never, { shouldValidate: true, shouldDirty: true })
+  }
+
   return (
-    <div
-      className={cn(
-        "flex items-center justify-between rounded-lg border p-4",
-        className
-      )}
-    >
+    <div className={cn("space-y-3 rounded-lg border p-4", className)}>
       <div className="space-y-0.5">
         <Label htmlFor={name} className="text-base font-medium">
           {label}
@@ -409,17 +441,39 @@ export function FormSwitch({
           <p className="text-sm text-muted-foreground">{description}</p>
         )}
       </div>
-      <Switch
+
+      {/* `radiogroup`, because the two chips are one answer and a screen
+          reader must hear them that way — two buttons would be read as two
+          separate actions. */}
+      <div
+        className="flex gap-2"
         id={name}
-        checked={value ?? false}
-        onCheckedChange={(checked) =>
-          setValue(name, checked as never, {
-            shouldValidate: true,
-            shouldDirty: true,
-          })
-        }
-        disabled={disabled}
-      />
+        role="radiogroup"
+        aria-label={label}
+      >
+        {[
+          { chip: "Yes", picked: value === true },
+          { chip: "No", picked: value === false },
+        ].map(({ chip, picked }) => (
+          <button
+            key={chip}
+            type="button"
+            role="radio"
+            aria-checked={picked}
+            disabled={disabled}
+            onClick={() => choose(chip === "Yes")}
+            className={cn(
+              "rounded-full border px-4 py-1.5 text-sm font-medium transition-colors",
+              "disabled:cursor-not-allowed disabled:opacity-50",
+              picked
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-input bg-background hover:bg-accent"
+            )}
+          >
+            {chip}
+          </button>
+        ))}
+      </div>
     </div>
   )
 }
@@ -469,7 +523,7 @@ export function FormTextarea({
         placeholder={placeholder}
         disabled={disabled}
         aria-invalid={!!error}
-        style={{ ...CONTROL, resize: "vertical" }}
+        style={{ ...control(!!error), resize: "vertical" }}
         {...register(name)}
       />
     </FieldShell>
@@ -607,8 +661,10 @@ export function FormFileUpload({
         )}
       >
         <Upload className="mb-2 size-8 text-muted-foreground" />
+        {/* B219 §25 ask 5b's sentence. "Click to upload or drag & drop"
+            described the GESTURE; §25 draws the box by what it is for. */}
         <span className="text-sm font-medium text-muted-foreground">
-          Click to upload or drag & drop
+          Upload this file
         </span>
         <span className="mt-1 text-xs text-muted-foreground">
           {acceptLine(accept, maxMB)}
@@ -633,13 +689,41 @@ export function FormFileUpload({
               {formatFileSize(currentFile.size)}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => removeFile()}
-            className="rounded-full p-1 hover:bg-destructive/10"
-          >
-            <X className="size-4 text-destructive" />
-          </button>
+          {/* B219 §25 ask 5b: the uploaded row carries name, size, REPLACE
+              and REMOVE. It had only an X, which is Remove drawn as an icon
+              and no Replace at all — so changing a file meant removing it
+              first and hoping the box came back.
+
+              REPLACE IS A LABEL WRAPPING ITS OWN INPUT, not a button that
+              clicks a hidden one: a file dialog opens only from a real
+              activation of a file input, and re-triggering the drop area's
+              input from script is the version of this that silently does
+              nothing in some browsers. */}
+          <div className="flex shrink-0 items-center gap-1">
+            <label
+              className={cn(
+                "cursor-pointer rounded-md px-2 py-1 text-xs font-medium hover:bg-accent",
+                disabled && "pointer-events-none opacity-50"
+              )}
+            >
+              Replace
+              <input
+                type="file"
+                className="hidden"
+                accept={accept}
+                onChange={handleFileChange}
+                disabled={disabled}
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => removeFile()}
+              disabled={disabled}
+              className="rounded-md px-2 py-1 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
+            >
+              Remove
+            </button>
+          </div>
         </div>
       )}
 
@@ -658,13 +742,39 @@ export function FormFileUpload({
                   {formatFileSize(file.size)}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => removeFile(index)}
-                className="rounded-full p-1 hover:bg-destructive/10"
-              >
-                <X className="size-4 text-destructive" />
-              </button>
+              {/* The same two controls as the single row — §25 draws one
+                  uploaded row, not one per arity. Replace on a multiple field
+                  swaps THIS file: removeFile(index) then the shared handler
+                  appends, so the new file lands where the old one was in
+                  intent if not in index order. */}
+              <div className="flex shrink-0 items-center gap-1">
+                <label
+                  className={cn(
+                    "cursor-pointer rounded-md px-2 py-1 text-xs font-medium hover:bg-accent",
+                    disabled && "pointer-events-none opacity-50"
+                  )}
+                >
+                  Replace
+                  <input
+                    type="file"
+                    className="hidden"
+                    accept={accept}
+                    onChange={(event) => {
+                      removeFile(index)
+                      handleFileChange(event)
+                    }}
+                    disabled={disabled}
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => removeFile(index)}
+                  disabled={disabled}
+                  className="rounded-md px-2 py-1 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
+                >
+                  Remove
+                </button>
+              </div>
             </div>
           ))}
         </div>

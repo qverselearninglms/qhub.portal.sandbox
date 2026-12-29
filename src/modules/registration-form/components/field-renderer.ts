@@ -49,17 +49,81 @@ export type RenderableField = {
   locked: string | null
   placeholder?: string | null
   options?: string[]
+
+  /**
+   * Where the options come from, when not from the field — B223 §4.
+   * `"semesters"` is the academic calendar; absent is every other field.
+   */
+  source?: string | null
   minLength?: number | null
   maxLength?: number | null
   min?: string | null
   max?: string | null
   accept?: string[]
   maxMB?: number | null
+
+  /*
+   * B209'S REPEATING GROUP. `itemLabel`/`minItems`/`maxItems` and not
+   * `item`/`min`/`max`: the canvas's model uses the latter, but `min` and
+   * `max` are ALREADY TAKEN above by the number bounds, and one key meaning
+   * two things by type is how a field changed from number to group carries a
+   * stale "12.5" into an entry count.
+   */
+  itemLabel?: string | null
+  minItems?: number | null
+  maxItems?: number | null
+
+  /**
+   * The group's sub-questions, served nested and shaped exactly like a
+   * question — which is what lets one renderer draw both and one checker
+   * check both.
+   */
+  subFields?: RenderableField[]
+
+  /*
+   * B209'S RESULTS GRID. `exams` is NOT a closed set: the inspector draws the
+   * four known exams as chips AND a free "add" box, so a registrar-authored
+   * name is a value this field can hold.
+   */
+  exams?: string[]
+  sittings?: number | null
+  credit?: string | null
+  minCredits?: number | null
+  mustSubjects?: string[]
   condition: null | { fieldId: number; op: string; value: string | null }
 }
 
 /** One answer, as the student's form holds it. */
-export type Answer = string | string[] | boolean | null | undefined
+/**
+ * One sitting of an exam, as a results grid holds it.
+ *
+ * The keys are the canvas's own — `{ exam, year, no, rows: [{ s, g }] }` — and
+ * they are short because they are written to `registration_form_submissions.
+ * answers` on every keystroke of a draft save.
+ */
+export type ResultsSitting = {
+  exam: string
+  year: string
+  no: string
+  rows: { s: string; g: string }[]
+}
+
+/** One entry of a repeating group: the sub-question's id to its answer. */
+export type GroupEntry = Record<string, string>
+
+export type Answer =
+  | string
+  | string[]
+  | boolean
+  | null
+  | undefined
+  /*
+   * B209'S TWO COMPOSITE ANSWERS. Every other answer is a scalar or a list of
+   * strings; these are lists of OBJECTS, which is why both controls need their
+   * own kind rather than reusing `checks`.
+   */
+  | ResultsSitting[]
+  | GroupEntry[]
 
 /** Which control a type draws (canvas `Registration Form.dc.html:234`). */
 export type ControlKind =
@@ -72,6 +136,16 @@ export type ControlKind =
   | "file"
   | "note"
   | "consent"
+  /**
+   * B209's repeating group: a stack of entry cards, each holding the group's
+   * own sub-questions, with an add and a remove.
+   */
+  | "group"
+  /**
+   * B209's exam results grid: a sitting's exam, year and number, then its
+   * subject-and-grade rows.
+   */
+  | "results"
   | "unsupported"
 
 /**
@@ -135,6 +209,21 @@ export function controlKind(type: string): ControlKind {
 
   if (type === "consent") {
     return "consent"
+  }
+
+  /*
+   * B209'S TWO COMPOSITE TYPES. Both answer with a LIST rather than a scalar,
+   * and both draw other questions inside themselves — which is why each needs
+   * its own kind rather than reusing `checks`, the only other list-valued
+   * control. `checks` holds a list of chosen strings; these hold a list of
+   * objects.
+   */
+  if (type === "group") {
+    return "group"
+  }
+
+  if (type === "results") {
+    return "results"
   }
 
   return "unsupported"
@@ -253,7 +342,14 @@ function equals(value: Answer, wanted: string | null): boolean {
   const target = wanted ?? ""
 
   if (Array.isArray(value)) {
-    return value.some((entry) => text(entry) === target)
+    /*
+     * ONLY A LIST OF STRINGS CAN MATCH. B209's two composite answers are also
+     * lists, but of objects, and an entry card never equals an option — so
+     * they are filtered out rather than stringified into "[object Object]".
+     */
+    return value.some(
+      (entry) => typeof entry === "string" && text(entry) === target
+    )
   }
 
   return text(value) === target
@@ -351,4 +447,60 @@ export function visibleFields(
   return [...stepFields]
     .sort((a, b) => a.position - b.position)
     .filter((field) => isVisible(index, field.id, answers))
+}
+
+/**
+ * A select whose options come from the school's academic calendar — B223 §4.
+ *
+ * Mirrors `programmeControl`'s shape (a redrawn field plus the labels the
+ * control needs) because the two solve the same problem: a list the field does
+ * not hold.
+ *
+ * THE OPTION VALUE IS THE SEMESTER'S ID, AS A STRING, and the name is only
+ * what the applicant reads — §4: "Applications store the semester, not its
+ * name." A build that used the name as the value would orphan every
+ * application the moment a registrar fixed a typo in a semester.
+ *
+ * An empty or absent calendar leaves the field with no options, which draws
+ * the "Choose…" prompt alone. That is the honest state: §4's own builder panel
+ * is what tells the registrar their calendar is empty, and inventing a
+ * placeholder option here would let an applicant submit a semester that does
+ * not exist.
+ */
+export function calendarControl(
+  field: RenderableField,
+  semesters: ReadonlyArray<{ id: number; name: string }> | undefined
+): {
+  field: RenderableField
+  labels: Record<string, string> | null
+  /*
+   * ALWAYS FALSE, and carried anyway so this sits in the same union as
+   * `programmeControl` at the call site. A held answer cannot go stale here
+   * the way a programme's can: a semester the applicant chose keeps its id
+   * when it is renamed, which is the whole reason the id is the value.
+   */
+  stale: boolean
+} {
+  const rows = semesters ?? []
+
+  if (rows.length === 0) {
+    return { field: { ...field, options: [] }, labels: null, stale: false }
+  }
+
+  const labels: Record<string, string> = {}
+
+  for (const row of rows) {
+    labels[String(row.id)] = row.name
+  }
+
+  return {
+    field: { ...field, options: rows.map((row) => String(row.id)) },
+    labels,
+    stale: false,
+  }
+}
+
+/** Whether this field reads its options from the academic calendar. */
+export function isCalendarFed(field: RenderableField): boolean {
+  return (field.source ?? null) === "semesters"
 }
