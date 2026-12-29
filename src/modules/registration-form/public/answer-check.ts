@@ -479,6 +479,34 @@ function operand(value: string | number | null | undefined): string | null {
   return text === "" ? null : text
 }
 
+/**
+ * ===================================================================
+ * THE TWO B224 REFUSALS THAT NAME NO FIELD — asks 3 and 4.3
+ * ===================================================================
+ * Exported as constants, and read from here by BOTH readers, because these
+ * two arrive by a different road from every other refusal in this file.
+ *
+ * ⚠ THE SERVER RAISES THEM AT ENVELOPE LEVEL, WITH NO `fieldId`. They are
+ * thrown by the mapper rather than raised by the validator —
+ * `ApplicationFromSubmission::semester()` throws START_TERM_NOT_IN_SESSION and
+ * `fromVocabulary()` throws MODE_OF_STUDY_NOT_OFFERED, both bare — because the
+ * write runs after the submission is stored, when the per-field refusal pass
+ * is already over. So `said()` alone can never be reached for either one, and
+ * an applicant met the catch-all instead of the sentence Design wrote.
+ *
+ * NEITHER SENTENCE TAKES AN OPERAND, which is what makes a constant honest
+ * here: the banner has no field and no check context to pass, and inventing a
+ * placeholder field just to reach a switch arm would be the wrong shape.
+ *
+ * ONE COPY OF EACH STRING. `said()` returns these rather than its own literal,
+ * so a Design revision cannot land in the field line and miss the banner.
+ */
+export const FIELDLESS_REFUSALS = {
+  MODE_OF_STUDY_NOT_OFFERED: "That mode of study isn't one this school offers.",
+  START_TERM_NOT_IN_SESSION:
+    "That start term isn't one of this session's semesters.",
+} as const
+
 export function answerRefusalSaid(
   refusal: AnswerRefusal | null,
   field: RenderableField,
@@ -706,13 +734,10 @@ function said(
     case "SECOND_CHOICE_SAME_AS_FIRST":
       return "Choose a different programme from your first choice."
 
-    /* B224 ask 3's own sentence, for the mode that refuses loudly. */
+    /* B224 asks 3 and 4.3. See FIELDLESS_REFUSALS for why they are constants. */
     case "MODE_OF_STUDY_NOT_OFFERED":
-      return "That mode of study isn't one this school offers."
-
-    /* B224 ask 4.3's own sentence. */
     case "START_TERM_NOT_IN_SESSION":
-      return "That start term isn't one of this session's semesters."
+      return FIELDLESS_REFUSALS[refusal.code]
 
     default:
       return null

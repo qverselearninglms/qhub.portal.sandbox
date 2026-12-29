@@ -740,3 +740,40 @@ describe("B209 · submitting an admission application", () => {
     expect(init.body).toBeInstanceOf(FormData)
   })
 })
+
+/**
+ * ===================================================================
+ * THE TWO B224 REFUSALS THE MAPPER THROWS — asks 3 and 4.3
+ * ===================================================================
+ * ⚠ THESE ARRIVE AS FORM-LEVEL CODES, WHICH IS THE WHOLE POINT. Both sentences
+ * were added to the per-FIELD table, where neither can ever be reached: the
+ * mapper throws them bare, after the submission is stored, when the per-field
+ * refusal pass is over. So the applicant read the catch-all — "This
+ * registration didn't go through" — about an application, for a refusal whose
+ * sentence Design had already written.
+ *
+ * Each case asserts the ruled sentence AND that it is not the fallback, since
+ * the fallback is a plausible-looking string that would pass a weaker check.
+ */
+describe("the refusals the application's write raises", () => {
+  const FALLBACK =
+    "This registration didn't go through. Check it and try again — your answers are saved on this device."
+
+  it("draws B224 ask 3's sentence for a mode the school does not offer", () => {
+    const said = formRefusalSaid("MODE_OF_STUDY_NOT_OFFERED", {}, CTX)
+
+    expect(said).toBe("That mode of study isn't one this school offers.")
+    expect(said).not.toBe(FALLBACK)
+  })
+
+  it("draws B224 ask 4.3's sentence for a term outside the session", () => {
+    const said = formRefusalSaid("START_TERM_NOT_IN_SESSION", {}, CTX)
+
+    expect(said).toBe("That start term isn't one of this session's semesters.")
+    expect(said).not.toBe(FALLBACK)
+  })
+
+  it("still falls back for a code nobody has drawn a sentence for", () => {
+    expect(formRefusalSaid("SOMETHING_NOBODY_DREW", {}, CTX)).toBe(FALLBACK)
+  })
+})

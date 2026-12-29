@@ -54,9 +54,22 @@ export function StudentDone({
   /** The payment cards and their modal — `PayPanel`. */
   pay?: React.ReactNode
 }) {
-  const pill = statusPill(receipt)
+  const pill = statusPill(receipt, kind)
   const help = helpLineSaid(helpEmail)
-  const body = doneBody(receipt, email, afterSubmitMessage, code)
+  const body = doneBody(receipt, email, afterSubmitMessage, code, kind)
+
+  /*
+   * B209 §5 — THE APPLICATION'S DONE SCREEN DRAWS ONLY WHAT IS TRUE OF IT.
+   *
+   * Both of these are empty on an application: the pill's two texts and both
+   * "What happens next" rows describe a registration, its receipts and an LMS
+   * account the applicant does not have. See after-submit.ts for each.
+   *
+   * ⚠ THE HEADER GOES WITH THE ROWS. A "What happens next" heading over
+   * nothing reads as a screen that failed to load, which is why this is
+   * checked here and not only inside the helper.
+   */
+  const next = whatHappensNext(receipt, email, short, kind)
 
   return (
     <>
@@ -77,19 +90,21 @@ export function StudentDone({
             flexWrap: "wrap",
           }}
         >
-          <span
-            className="register-mono"
-            style={{
-              fontSize: 10,
-              letterSpacing: ".08em",
-              padding: "4px 10px",
-              borderRadius: 999,
-              color: pill.tone,
-              background: pill.background,
-            }}
-          >
-            {pill.text}
-          </span>
+          {pill === null ? null : (
+            <span
+              className="register-mono"
+              style={{
+                fontSize: 10,
+                letterSpacing: ".08em",
+                padding: "4px 10px",
+                borderRadius: 999,
+                color: pill.tone,
+                background: pill.background,
+              }}
+            >
+              {pill.text}
+            </span>
+          )}
           <span
             className="register-mono"
             style={{ fontSize: 12, color: "var(--txt3)" }}
@@ -153,11 +168,13 @@ export function StudentDone({
 
         {pay}
 
-        <div style={{ fontSize: 13.5, fontWeight: 600, marginTop: 22 }}>
-          What happens next
-        </div>
+        {next.length > 0 ? (
+          <div style={{ fontSize: 13.5, fontWeight: 600, marginTop: 22 }}>
+            What happens next
+          </div>
+        ) : null}
 
-        {whatHappensNext(receipt, email, short).map((row) => (
+        {next.map((row) => (
           <div
             key={row.ordinal}
             style={{

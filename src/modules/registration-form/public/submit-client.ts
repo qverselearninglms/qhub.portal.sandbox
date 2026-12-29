@@ -1,5 +1,5 @@
 import type { Answer } from "../components/field-renderer"
-import type { AnswerRefusal } from "./answer-check"
+import { FIELDLESS_REFUSALS, type AnswerRefusal } from "./answer-check"
 import type { SubmissionReceipt } from "./after-submit"
 import {
   NOT_PUBLISHED_NOTICE,
@@ -396,6 +396,39 @@ export function formRefusalSaid(
     const value = operands[key]
 
     return typeof value === "string" ? value : null
+  }
+
+  /*
+   * ===================================================================
+   * THE TWO B224 REFUSALS THE SERVER RAISES WITHOUT A FIELD — ask 3, ask 4
+   * ===================================================================
+   * Both of these have a RULED sentence, and both arrive here rather than in
+   * the per-field map, so without this clause the applicant reads the
+   * catch-all below instead of the sentence Design wrote.
+   *
+   * WHY THEY ARRIVE HERE AND NOT PER FIELD. They are thrown by the mapper,
+   * not raised by the validator: `ApplicationFromSubmission::semester()`
+   * throws START_TERM_NOT_IN_SESSION and `fromVocabulary()` throws
+   * MODE_OF_STUDY_NOT_OFFERED, both bare — the write runs AFTER the submission
+   * is stored, so there is no per-field refusal pass left to raise them into.
+   * The sentences were added to the per-field table on the assumption they
+   * would come through it; they cannot.
+   *
+   * ⚠ THE SENTENCE IS SHARED, NOT COPIED. `FIELDLESS_REFUSALS` is the one
+   * place either sentence is written, and `said()` reads the same constants;
+   * composing a second copy here is how the two drift and how a Design
+   * revision lands in only one of them.
+   *
+   * THE BANNER IS THE RIGHT PLACE FOR THEM EITHER WAY. Neither names a field
+   * the applicant can go back and fix on its own: the mode and the start term
+   * both refuse because the SCHOOL's calendar or programme list changed under
+   * a form the applicant already had open.
+   */
+  if (
+    code === "MODE_OF_STUDY_NOT_OFFERED" ||
+    code === "START_TERM_NOT_IN_SESSION"
+  ) {
+    return FIELDLESS_REFUSALS[code]
   }
 
   if (code === "ALREADY_REGISTERED") {
