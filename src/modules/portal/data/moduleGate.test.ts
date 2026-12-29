@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import {
   ACCOMMODATION,
   INSTALLMENTS,
+  BUILT_APPLICATION_FORM,
   MESSAGING,
   PAYMENTS,
   visibleNav,
@@ -221,6 +222,7 @@ function withBuilt(...keys: ModuleFlagKey[]): ModuleSurfaceMap {
     installments: keys.includes(INSTALLMENTS),
     accommodation: keys.includes(ACCOMMODATION),
     messaging: keys.includes(MESSAGING),
+    built_application_form: keys.includes(BUILT_APPLICATION_FORM),
   }
 }
 

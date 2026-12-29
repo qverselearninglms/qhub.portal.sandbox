@@ -32,6 +32,7 @@ const { built } = vi.hoisted(() => ({
     installments: false,
     accommodation: false,
     messaging: false,
+    built_application_form: false,
   },
 }))
 
