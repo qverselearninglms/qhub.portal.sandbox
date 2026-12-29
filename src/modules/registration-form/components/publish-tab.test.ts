@@ -159,6 +159,73 @@ describe("checklistLines", () => {
     expect(lines[0]?.action).toBeNull()
   })
 
+  /**
+   * B224 ask 4.2 — THE SENTENCE, ITS MARK AND ITS TONE.
+   *
+   * ⚠ ALL THREE, BECAUSE THE FAILURE MODE IS SILENT. The card has no fallback
+   * arm: a code `sentenceFor()` does not know renders as NOTHING, so a block
+   * with no sentence is an empty row above a publish button that is still
+   * disabled for a reason nobody can read. Asserting only `canPublish` would
+   * pass against exactly that.
+   */
+  /**
+   * B209's GROUP AND GRID BLOCKS — ALL FOUR, AND THE BOUNDS THEY PRINT.
+   *
+   * ⚠ THE LAST ONE IS THE POINT. `min` and `max` arrive as JSON numbers, and
+   * the module's own string guard returns "" for a number — so an arm written
+   * with it draws "asks for at least  but allows at most ", which this case
+   * would catch and a case asserting only `canPublish` would not.
+   */
+  it("draws every group and grid block, bounds included", () => {
+    const lines = checklistLines(
+      card({
+        blocks: [
+          {
+            code: "GROUP_ASKS_NOTHING",
+            context: { fieldId: 4, label: "Next of kin" },
+          },
+          {
+            code: "GROUP_DROPDOWN_NEEDS_TWO_OPTIONS",
+            context: { fieldId: 4, label: "Next of kin", subFieldId: 9 },
+          },
+          {
+            code: "GROUP_MINIMUM_ABOVE_MAXIMUM",
+            context: { fieldId: 4, label: "Next of kin", min: 3, max: 2 },
+          },
+          {
+            code: "RESULTS_HAS_NO_EXAM",
+            context: { fieldId: 7, label: "O-level results" },
+          },
+        ],
+        canPublish: false,
+      }),
+      DRAFT
+    )
+
+    expect(lines.map((l) => l.text)).toEqual([
+      "“Next of kin” has no questions inside it — add at least one.",
+      "A dropdown inside “Next of kin” needs at least two options.",
+      "“Next of kin” asks for at least 3 but allows at most 2.",
+      "“O-level results” has no exam to choose — tick at least one.",
+    ])
+    expect(lines.every((l) => l.tone === "var(--neg)")).toBe(true)
+  })
+
+  it("draws the session block as a block, with its ruled sentence", () => {
+    const lines = checklistLines(
+      card({
+        blocks: [{ code: "SESSION_NOT_CHOSEN", context: {} }],
+        canPublish: false,
+      }),
+      DRAFT
+    )
+
+    expect(lines.map((l) => l.text)).toEqual([
+      "Choose the session this form is for.",
+    ])
+    expect(lines[0]?.tone).toBe("var(--neg)")
+  })
+
   it("draws the five fixed block sentences", () => {
     const lines = checklistLines(
       card({
