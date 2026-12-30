@@ -16,6 +16,7 @@ import { signOut, useSession } from "next-auth/react"
 import { useTheme } from "next-themes"
 import {
   Activity,
+  BookOpen,
   Building2,
   CreditCard,
   FileBarChart,
@@ -285,6 +286,23 @@ export const NAV: NavItem[] = [
     label: "Settlements & revenue",
     Icon: CreditCard,
     permission: "settlements.read",
+    group: "FINANCE",
+  },
+  /*
+   * B210 §4's pay-day console. Gated on `handouts.read`, which — unlike the
+   * two unshipped FINANCE items noted above — is a string the seeder really
+   * mints (PlatformRbacSeeder.php, alongside `handouts.manage`), so this item
+   * needed no grant invented and no `.view` -> `.read` mapping.
+   *
+   * It stays LAST, keeping the FINANCE run contiguous: `consoleNavGroups`
+   * builds runs rather than buckets, so an ungrouped item after this one would
+   * draw the FINANCE caption twice. There is a test on that.
+   */
+  {
+    href: "/platform/handout-sales",
+    label: "Handout sales",
+    Icon: BookOpen,
+    permission: "handouts.read",
     group: "FINANCE",
   },
 ]

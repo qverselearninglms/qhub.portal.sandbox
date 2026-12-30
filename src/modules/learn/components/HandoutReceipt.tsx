@@ -1,5 +1,6 @@
 "use client"
 
+import { useEscape } from "@/modules/learn/useEscape"
 import { useQuery } from "@tanstack/react-query"
 
 import { formatNaira } from "@/modules/fee-management/components/shared/currency-display"
@@ -47,6 +48,9 @@ export function HandoutReceipt({
   saleRef: string
   onClose: () => void
 }) {
+  /* Q114: every dismissible overlay takes Escape. */
+  useEscape(onClose)
+
   const receipt = useQuery({
     queryKey: ["handouts", "receipt", saleRef] as const,
     queryFn: () => handoutsApi.receipt(saleRef),
@@ -73,6 +77,16 @@ export function HandoutReceipt({
         aria-modal="true"
         aria-label="Receipt"
         onClick={(e) => e.stopPropagation()}
+        /*
+         * The panel guards the scrim's dismiss from clicks and keys raised
+         * inside it. No preventDefault: a container must not swallow the
+         * activation of a control within it. Escape is left out on purpose —
+         * it has to reach the document listener `useEscape` installs, or this
+         * overlay stops closing on it.
+         */
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") e.stopPropagation()
+        }}
         style={{
           width: 420,
           maxWidth: "100%",

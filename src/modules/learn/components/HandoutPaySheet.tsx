@@ -1,5 +1,6 @@
 "use client"
 
+import { useEscape } from "@/modules/learn/useEscape"
 import { formatNaira } from "@/modules/fee-management/components/shared/currency-display"
 import type { WireCourseHandout } from "@/services/handoutsApi"
 
@@ -47,6 +48,14 @@ export function HandoutPaySheet({
   onCancel: () => void
   onPay: () => void
 }) {
+  /*
+   * Q114: every dismissible overlay takes Escape. NOT while `busy`, though —
+   * the sheet is busy precisely while a charge is in flight, and a key that
+   * closed the sheet then would leave the student looking at a course page
+   * with no idea whether they had just paid.
+   */
+  useEscape(onCancel, !busy)
+
   const amount = formatNaira(handout.priceMinor / 100)
 
   return (
@@ -68,6 +77,16 @@ export function HandoutPaySheet({
         aria-modal="true"
         aria-label={`Pay ${amount}`}
         onClick={(e) => e.stopPropagation()}
+        /*
+         * The panel guards the scrim's dismiss from clicks and keys raised
+         * inside it. No preventDefault: a container must not swallow the
+         * activation of a control within it. Escape is left out on purpose —
+         * it has to reach the document listener `useEscape` installs, or this
+         * overlay stops closing on it.
+         */
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") e.stopPropagation()
+        }}
         style={{
           width: 420,
           maxWidth: "100%",

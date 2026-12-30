@@ -234,6 +234,8 @@ const isControl = (c: Clickable) => !isContainerGuard(c) && !isBackdrop(c)
  * one of them.
  */
 const CONTAINER_GUARDS = [
+  "src/modules/learn/components/HandoutPaySheet.tsx",
+  "src/modules/learn/components/HandoutReceipt.tsx",
   "src/modules/learn/components/JoinLiveClass.tsx",
   "src/modules/learn/components/MediaViewer.tsx",
   "src/modules/learn/components/QuizRunner.tsx",
@@ -474,7 +476,7 @@ describe("backdrops stay the divs they are drawn as", () => {
 describe("container guards are guards, not controls", () => {
   const guards = () => CLICKABLES.filter(isContainerGuard)
 
-  it("is the seven panels named here and no others", () => {
+  it("is the nine panels named here and no others", () => {
     expect(guards().map((c) => c.file)).toEqual(CONTAINER_GUARDS)
   })
 

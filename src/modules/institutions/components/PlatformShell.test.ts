@@ -269,6 +269,11 @@ describe("the console sidebar", () => {
       "Programmes & lecturers",
       "Websites",
       "Settlements & revenue",
+      // B210 §4's pay-day console, appended to the FINANCE run and so to the
+      // nav. It stays last for the reason the Websites note above gives: the
+      // groups are runs, and an ungrouped item after it would draw the
+      // FINANCE caption twice.
+      "Handout sales",
     ])
   })
 
@@ -365,6 +370,7 @@ describe("the console sidebar's captioned groups", () => {
 
     expect(finance?.items.map((item) => item.label)).toEqual([
       "Settlements & revenue",
+      "Handout sales",
     ])
 
     // And it is not ALSO in the head, which a bucketing implementation that

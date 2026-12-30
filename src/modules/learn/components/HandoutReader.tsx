@@ -299,7 +299,6 @@ export function HandoutReader({
                   borderRadius: 8,
                   padding: "7px 6px",
                   fontSize: 13,
-                  outline: "none",
                 }}
               />
 
