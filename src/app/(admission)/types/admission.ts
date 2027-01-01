@@ -189,6 +189,20 @@ export interface PaymentVerificationResponse {
   gatewayReference: string | null
   /** Whether the payment is held for a person to decide (never a status). */
   held: boolean
+  /**
+   * Whether the verify step could not reach the gateway, or the gateway
+   * refused the school's key — so the answer is "we cannot tell yet", not a
+   * decline.
+   *
+   * LIKE `held`, NOT A STATUS. It rides beside a PENDING answer for the same
+   * reason a hold does: nothing is written to payments.status, because nothing
+   * about the payment itself has been decided. The payment stays PENDING and
+   * the sweep keeps asking.
+   *
+   * Optional so that an older server, which simply errors instead, still
+   * type-checks: absent means the same as false.
+   */
+  unconfirmed?: boolean
   /** ISO-8601, when the hold began; null while the payment is not held. */
   heldSince: string | null
   /**

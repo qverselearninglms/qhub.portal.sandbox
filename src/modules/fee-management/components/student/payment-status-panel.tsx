@@ -17,6 +17,7 @@ import { useVerifyPayment } from "../../hooks/use-payment"
 import {
   heldPayerLine,
   paymentOutcome,
+  PAYMENT_UNCONFIRMED_LINE,
   refundedPayerLine,
 } from "../../payment-outcome"
 
@@ -98,6 +99,9 @@ export function PaymentStatusPanel({ reference }: PaymentStatusPanelProps) {
     const isCompleted = outcome === "confirmed"
     const isHeld = outcome === "held"
     const isRefunded = outcome === "refunded"
+    /* Beside the others: an answer we could not confirm is PENDING with this
+       flag next to it, never a status of its own. */
+    const isUnconfirmed = verify.data?.unconfirmed === true
 
     return (
       <motion.div
@@ -146,7 +150,13 @@ export function PaymentStatusPanel({ reference }: PaymentStatusPanelProps) {
                 ? heldPayerLine(verify.data.reference ?? reference)
                 : isCompleted
                   ? "Your payment has been verified and applied to your invoice."
-                  : "Your payment was received but is still being processed. Your balance will update shortly."}
+                  : isUnconfirmed
+                    ? /* The gateway refused our key or never answered, so
+                         "was received" is not something we can see. The ruled
+                         sentence says what is true instead, and says it in the
+                         same words the admission verify page uses. */
+                      PAYMENT_UNCONFIRMED_LINE
+                    : "Your payment was received but is still being processed. Your balance will update shortly."}
           </p>
         </div>
 

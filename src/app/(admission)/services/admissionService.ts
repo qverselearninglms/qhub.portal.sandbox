@@ -23,6 +23,7 @@ import {
 // (D-36(1) rules the held copy applies there too), so they cannot drift.
 import {
   PAYMENT_PENDING_LINE,
+  PAYMENT_UNCONFIRMED_LINE,
   heldPayerLine,
 } from "@/modules/fee-management/payment-outcome"
 import type {
@@ -69,6 +70,8 @@ interface RealVerifyPaymentResponse {
   reference: string
   gatewayReference: string | null
   held: boolean
+  /** True when the verify could not reach the gateway or it refused our key. */
+  unconfirmed?: boolean
   heldSince: string | null
   heldReason: string[]
   fee: { name: string | null }
@@ -240,6 +243,10 @@ async function verifyGatewayPayment(
   // payment behind the amber "this page updates itself" band, which is the
   // bare pending the ruling forbids.
   const held = result.held === true
+  /* Read beside `held` and for the same reason: both ride next to a PENDING
+     answer rather than being statuses, and both need a sentence of their own
+     before the status map gets a say. */
+  const unconfirmed = result.unconfirmed === true
   const ourReference = result.reference ?? reference
   const status: VerifyPaymentStatus = held
     ? "held"
@@ -256,10 +263,18 @@ async function verifyGatewayPayment(
     // refund has been asked for that their money is being confirmed.
     message: held
       ? heldPayerLine(ourReference)
-      : VERIFY_MESSAGE_MAP[result.status],
+      : unconfirmed
+        ? PAYMENT_UNCONFIRMED_LINE
+        : VERIFY_MESSAGE_MAP[result.status],
     ourReference,
     gatewayReference: result.gatewayReference ?? null,
     held,
+    /* PRESENT ONLY WHEN TRUE, and that is deliberate rather than tidy. The
+       ordinary answer's shape does not change, so nothing downstream that
+       compares a whole verify answer has to learn a new key for the case that
+       is not happening -- and `false` and absent already mean the same thing
+       to every reader, because the field is optional. */
+    ...(unconfirmed ? { unconfirmed: true } : {}),
     heldSince: result.heldSince ?? null,
     heldReason: result.heldReason ?? [],
     fee: { name: result.fee?.name ?? null },

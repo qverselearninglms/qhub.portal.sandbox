@@ -17,6 +17,7 @@ import {
 } from "lucide-react"
 import {
   PAYMENT_PENDING_LINE,
+  PAYMENT_UNCONFIRMED_LINE,
   heldPayerLine,
   isGatewayRefund,
   refundedPayerLine,
@@ -289,7 +290,9 @@ export function PaymentVerificationView({
                        know) keeps the title and the reference row and
                        promises nothing. */
                     <>
-                      {(data.held || data.apiStatus === VERIFY_API_PENDING) && (
+                      {(data.held ||
+                        data.unconfirmed ||
+                        data.apiStatus === VERIFY_API_PENDING) && (
                         <div className="w-full rounded-xl bg-yellow-100 px-4 py-3 dark:bg-yellow-900/30">
                           <div className="flex items-start gap-3">
                             <AlertTriangle
@@ -309,7 +312,14 @@ export function PaymentVerificationView({
                                   )
                                 : data.held
                                   ? heldPayerLine(data.ourReference)
-                                  : PAYMENT_PENDING_LINE}
+                                  : data.unconfirmed
+                                    ? /* We could not reach the gateway or it
+                                         refused the school's key, so the
+                                         pending promise is not ours to make:
+                                         its sentence opens "Payment received",
+                                         and we cannot see that it was. */
+                                      PAYMENT_UNCONFIRMED_LINE
+                                    : PAYMENT_PENDING_LINE}
                             </p>
                           </div>
                         </div>

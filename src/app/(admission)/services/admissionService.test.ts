@@ -330,6 +330,52 @@ describe("admissionService.verifyPayment", () => {
  * generic "Payment Verification" that D-36(2) had left it. The generic title
  * is kept only where the answer itself names no fee.
  */
+describe("a payment the gateway could not confirm", () => {
+  beforeEach(() => post.mockReset())
+
+  it("carries the ruled sentence and not the pending promise", async () => {
+    post.mockResolvedValue(apiVerify({ status: "PENDING", unconfirmed: true }))
+
+    const answer = await admissionService.verifyPayment("PAY-1")
+
+    /* THE RULED STRING, CHARACTER FOR CHARACTER. chidiagu's ruling of
+       31 December; the server ships the same literal, so a drift on either
+       side is a drift between what two surfaces tell the same payer. */
+    expect(answer.message).toBe(
+      "We can't confirm your payment yet. If you've already paid, don't pay again. We're still checking, so please look back in a few minutes."
+    )
+
+    /* AND NOT the pending promise, whose first two words are the claim we
+       cannot make. */
+    expect(answer.message).not.toContain("Payment received")
+    expect(answer.unconfirmed).toBe(true)
+  })
+
+  it("is still a pending answer, so it is neither a success nor a decline", async () => {
+    post.mockResolvedValue(apiVerify({ status: "PENDING", unconfirmed: true }))
+
+    const answer = await admissionService.verifyPayment("PAY-1")
+
+    /* The decline branch keys on status "failed" and the success branch on
+       `success`; this answer must miss both, or the payer is shown a red
+       "Payment Failed" and a button that sends them back to pay again. */
+    expect(answer.success).toBe(false)
+    expect(answer.status).toBe("pending")
+    expect(answer.apiStatus).toBe("PENDING")
+  })
+
+  it("leaves an ordinary pending answer exactly as it was", async () => {
+    post.mockResolvedValue(apiVerify({ status: "PENDING" }))
+
+    const answer = await admissionService.verifyPayment("PAY-1")
+
+    /* The flag is absent, not false, so nothing comparing a whole verify
+       answer has to learn a key for the case that is not happening. */
+    expect(answer.unconfirmed).toBeUndefined()
+    expect(answer.message).toContain("Payment received")
+  })
+})
+
 describe("verifyTitle", () => {
   const answered = (
     fields: Partial<PaymentVerificationResponse> = {}

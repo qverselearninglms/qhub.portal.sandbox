@@ -107,6 +107,24 @@ export const PAYMENT_PENDING_LINE =
   "Payment received — being confirmed. This usually takes a few minutes. You don't need to pay again; this page updates itself."
 
 /**
+ * What the payer is told when the verify step could not REACH the gateway, or
+ * the gateway refused the school's key — so we do not know whether the money
+ * moved.
+ *
+ * WHY PAYMENT_PENDING_LINE CANNOT BE REUSED HERE, which is the whole reason
+ * this constant exists. That sentence opens "Payment received", and a payment
+ * we cannot confirm has not been received as far as anything we can see: the
+ * provider rejected our key, or never answered. Telling a payer their money
+ * arrived when the only honest statement is that we cannot tell is the same
+ * class of false claim as telling them nothing was charged.
+ *
+ * chidiagu's ruling of 31 December, verbatim, and shipped as the same string
+ * on the server (GatewayPayerRefusal) so the two cannot drift.
+ */
+export const PAYMENT_UNCONFIRMED_LINE =
+  "We can't confirm your payment yet. If you've already paid, don't pay again. We're still checking, so please look back in a few minutes."
+
+/**
  * `reference` is our own PAY- reference, the string the registry's Held
  * payments card shows in mono, so the payer and the person looking at the
  * hold quote the same payment — never Credo's transRef, which means nothing

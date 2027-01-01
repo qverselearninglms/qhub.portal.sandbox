@@ -23,6 +23,14 @@ export const VerifyPaymentResponseSchema = z.object({
   // status of its own (PaymentService::verifyShape) — so it is read beside
   // the status, not instead of it. Absent from an API that predates it.
   held: z.boolean().optional(),
+  /*
+   * True when the verify could not reach the gateway, or the gateway refused
+   * the school's key — so nothing about this payment has been decided and
+   * "received" is not something we can claim. Beside `held` and optional for
+   * the same reason: it rides next to a PENDING answer rather than being a
+   * status, and an API that predates it simply omits it.
+   */
+  unconfirmed: z.boolean().optional(),
   // What the hold is for, as the hold itself named it: "amount", "currency",
   // "businessRef", "overpayment" or "gateway_refund", more than one where
   // more than one differed (PaymentService::heldReason). The payer's own
